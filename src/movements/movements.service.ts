@@ -49,6 +49,30 @@ export class MovementsService {
     return this.serializeMovement(movement);
   }
 
+
+  // ✨ NUEVO: Movimientos solo del periodo actual
+  async findByCurrentPeriod(userId: string) {
+    const openPeriod = await this.prisma.period.findFirst({
+      where: {
+        userId,
+        status: 'OPEN',
+      },
+    });
+
+    if (!openPeriod) {
+      return [];
+    }
+
+    const movements = await this.prisma.cashMovement.findMany({
+      where: { 
+        periodId: openPeriod.id,
+      },
+      orderBy: { effectiveDate: 'desc' },
+    });
+
+    return movements.map(mov => this.serializeMovement(mov));
+  }
+
   async findByUser(userId: string) {
     const movements = await this.prisma.cashMovement.findMany({
       where: { userId },

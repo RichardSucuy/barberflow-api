@@ -13,13 +13,21 @@ export class MovementsController {
     return this.movementsService.create(req.user.userId, dto);
   }
 
-  @Get()
-  findByUser(@Req() req) {
-    return this.movementsService.findByUser(req.user.userId);
+  // ✨ NUEVO: debe ir ANTES de :periodId
+  @Get('current-period')
+  findCurrentPeriod(@Req() req) {
+    return this.movementsService.findByCurrentPeriod(req.user.userId);
   }
 
   @Get('period/:periodId')
   findByPeriod(@Param('periodId') periodId: string) {
     return this.movementsService.findByPeriod(periodId);
   }
+
+
+  @Get()
+  findByUser(@Req() req) {
+    return this.movementsService.findByUser(req.user.userId);
+  }
+
 }
