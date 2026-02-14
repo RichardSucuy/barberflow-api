@@ -1,0 +1,25 @@
+import { Controller, Post, Get, Body, UseGuards, Req, Param } from '@nestjs/common';
+import { MovementsService } from './movements.service';
+import { CreateMovementDto } from './dto/create-movement.dto';
+import { JwtAuthGuard } from '../auth/guard/jwt-auth.guard';
+
+@Controller('movements')
+@UseGuards(JwtAuthGuard)
+export class MovementsController {
+  constructor(private readonly movementsService: MovementsService) {}
+
+  @Post()
+  create(@Req() req, @Body() dto: CreateMovementDto) {
+    return this.movementsService.create(req.user.userId, dto);
+  }
+
+  @Get()
+  findByUser(@Req() req) {
+    return this.movementsService.findByUser(req.user.userId);
+  }
+
+  @Get('period/:periodId')
+  findByPeriod(@Param('periodId') periodId: string) {
+    return this.movementsService.findByPeriod(periodId);
+  }
+}
