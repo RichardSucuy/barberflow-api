@@ -23,6 +23,68 @@ export class PeriodsService {
     return period;
   }
 
+  // ✨ NUEVO: Método para traer periodos cerrados con estadísticas
+  async findClosedByUser(userId: string, limit: number = 10) {
+    const periods = await this.prisma.period.findMany({
+      where: {
+        userId,
+        status: 'CLOSED',
+      },
+      orderBy: { closedAt: 'desc' },
+      take: limit,
+      include: {
+        cashMovements: {
+          select: {
+            type: true,
+            amount: true,
+          },
+        },
+      },
+    });
+
+    // Calcular stats de cada periodo cerrado
+    return periods.map(period => {
+      const movements = period.cashMovements;
+
+      const totalIncome = movements
+        .filter(m => m.type === 'INCOME')
+        .reduce((sum, m) => sum + Number(m.amount), 0);
+
+      const totalAdvance = movements
+        .filter(m => m.type === 'ADVANCE')
+        .reduce((sum, m) => sum + Number(m.amount), 0);
+
+      const totalLocalExpense = movements
+        .filter(m => m.type === 'LOCAL_EXPENSE')
+        .reduce((sum, m) => sum + Number(m.amount), 0);
+
+      const totalPocketLoan = movements
+        .filter(m => m.type === 'POCKET_LOAN')
+        .reduce((sum, m) => sum + Number(m.amount), 0);
+
+      const workerShare = totalIncome / 2;
+      const ownerShare = totalIncome / 2;
+      const netPayment = workerShare - totalAdvance + totalPocketLoan;
+      const cashInBox = totalIncome - totalAdvance - totalLocalExpense;
+      const ownerTakesFromCash = cashInBox - netPayment;
+
+      return {
+        id: period.id,
+        createdAt: period.createdAt,
+        closedAt: period.closedAt,
+        totalIncome,
+        totalAdvance,
+        totalLocalExpense,
+        totalPocketLoan,
+        workerShare,
+        ownerShare,
+        netPayment,
+        cashInBox,
+        ownerTakesFromCash,
+      };
+    });
+  }
+
   async closePeriod(userId: string, periodId: string) {
     const period = await this.prisma.period.findUnique({
       where: { id: periodId },
@@ -83,7 +145,7 @@ export class PeriodsService {
       workerShare: workerShare.toNumber(),
       ownerShare: ownerShare.toNumber(),
       netPayment: netPayment.toNumber(),
-      cashInBox : cashInBox.toNumber(),
+      cashInBox: cashInBox.toNumber(),
       ownerTakesFromCash: ownerTakesFromCash.toNumber(),
     };
   }

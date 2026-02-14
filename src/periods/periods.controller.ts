@@ -1,4 +1,4 @@
-import { Controller, Post, Get, UseGuards, Req, Param } from '@nestjs/common';
+import { Controller, Post, Get, UseGuards, Req, Param, Query } from '@nestjs/common';
 import { PeriodsService } from './periods.service';
 import { JwtAuthGuard } from '../auth/guard/jwt-auth.guard';
 
@@ -10,6 +10,16 @@ export class PeriodsController {
   @Get('current')
   getOrCreateOpenPeriod(@Req() req) {
     return this.periodsService.getOrCreateOpenPeriod(req.user.userId);
+  }
+
+  // ✨ NUEVO: Endpoint para periodos cerrados
+  @Get('closed')
+  getClosedPeriods(
+    @Req() req,
+    @Query('limit') limit?: string,
+  ) {
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    return this.periodsService.findClosedByUser(req.user.userId, limitNum);
   }
 
   @Post(':periodId/close')
