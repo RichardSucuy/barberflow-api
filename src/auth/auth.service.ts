@@ -70,10 +70,20 @@ export class AuthService {
     const payload = {
       sub: user.id,
       email: user.email,
+      name: user.name, // 👈 Paso 1: Agregamos el nombre al token
     };
 
     const accessToken = await this.jwtService.signAsync(payload);
-    return { accessToken };
+    // 👈 Paso 2: Devolvemos el objeto user completo al frontend
+    return { 
+      accessToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name
+      }
+    };
+
   }
   
 
@@ -105,8 +115,30 @@ export class AuthService {
     const jwtPayload = {
       sub: user.id,
       email: user.email,
+      name: user.name, // 👈 También aquí
     };
     const accessToken = await this.jwtService.signAsync(jwtPayload);
-    return { accessToken };
+    return { accessToken, user: { id: user.id, email: user.email, name: user.name } };
+  }
+
+
+  async validateUserById(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        name: true, // 👈 Ahora sí estamos trayendo el nombre de la DB
+      },
+    });
+    
+    if (!user) throw new UnauthorizedException();
+    
+    // Mapeamos para que el frontend reciba userId en lugar de id si es necesario
+    return {
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+    };
   }
 }

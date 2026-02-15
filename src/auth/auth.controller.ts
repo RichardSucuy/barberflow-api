@@ -24,10 +24,17 @@ export class AuthController {
     return this.authService.googleAuth(dto);
   }
 
+  // Primero, importa el PrismaService si no lo tienes inyectado en el constructor
+  // O mejor aún, usa el AuthService para buscarlo.
+
   @Get('me')
   @UseGuards(JwtAuthGuard)
-  me(@Req() req) {
-    return req.user;
+  async me(@Req() req) {
+    // El Guard pone el id del token en req.user.userId o req.user.sub
+    const id = req.user.userId || req.user.sub; 
+    
+    // Llamamos a un nuevo método que crearemos en el AuthService
+    return this.authService.validateUserById(id);
   }
 
 }
