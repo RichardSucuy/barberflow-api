@@ -16,10 +16,13 @@ export class PeriodsController {
   @Get('closed')
   getClosedPeriods(
     @Req() req,
+    @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    return this.periodsService.findClosedByUser(req.user.userId, limitNum);
+    
+    return this.periodsService.findClosedByUser(req.user.userId, pageNum, limitNum);
   }
 
   @Post(':periodId/close')
