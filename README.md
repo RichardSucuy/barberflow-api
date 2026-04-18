@@ -50,7 +50,7 @@ barberflow-api/
 
 FUNCIONES POR ARCHIVO:
 AUTH:
-
+```txt
 login.dto.ts: Valida que email sea válido y password exista
 register.dto.ts: Valida name, email válido, password mínimo 8 chars
 google-auth.dto.ts: Valida que idToken sea string
@@ -64,7 +64,7 @@ auth.service.ts:
 register(): Verifica email único, hashea password, crea User con authProvider=LOCAL
 login(): Busca user, valida password, genera JWT
 googleAuth(): Verifica idToken con Google API, crea/busca user, genera JWT
-
+```
 
 auth.module.ts: Configura JwtModule con secret y expiration del .env
 
@@ -73,59 +73,64 @@ MOVEMENTS:
 create-movement.dto.ts: Valida type (enum), amount (>0.01), effectiveDate (ISO string), description (opcional)
 movements.controller.ts:
 
+```
 POST /: Crea movement extrayendo userId de req.user
 GET /: Lista todos los movements del user autenticado
 GET /period/:periodId: Lista movements de un periodo específico
-
+```
 
 movements.service.ts:
 
+```
 create(): Busca periodo OPEN del user, si no existe lanza error, crea CashMovement vinculado al periodo
 findByUser(): Lista movements ordenados por effectiveDate desc
 findByPeriod(): Lista movements de un periodo ordenados por effectiveDate asc
-
+```
 
 
 PERIODS:
 
 periods.controller.ts:
 
+```
 GET /current: Obtiene o crea periodo OPEN del user
 POST /:periodId/close: Cierra periodo y calcula totales
 GET /: Lista todos los periodos del user
 GET /:periodId: Obtiene periodo con sus movements
-
+```
 
 periods.service.ts:
 
+```
 getOrCreateOpenPeriod(): Busca periodo OPEN, si no existe lo crea automáticamente
 closePeriod(): Valida ownership, suma INCOME/ADVANCE/LOCAL_EXPENSE/POCKET_LOAN, calcula 50/50, resta adelantos, suma préstamos, actualiza status=CLOSED y closedAt
 findByUser(): Lista periodos ordenados por creación desc
 findById(): Obtiene periodo con movements incluidos
-
+```
 
 
 PRISMA:
-
+```
 prisma.service.ts: Extiende PrismaClient, maneja conexión/desconexión automática
 prisma.module.ts: Exporta PrismaService como global
+```
 
 CORE:
-
+```
 app.module.ts: Registra ConfigModule (global), PrismaModule, AuthModule, MovementsModule, PeriodsModule
 main.ts: Bootstrap de NestJS, habilita CORS, escucha puerto 3000
-
+```
 
 FLUJO COMPLETO:
 
+```
 User hace POST /auth/register o /auth/login → Recibe JWT
 Frontend guarda JWT, lo envía en header Authorization: Bearer <token>
 User hace GET /periods/current → Sistema abre periodo si no existe
 User registra cortes/gastos con POST /movements → Se vinculan al periodo abierto
 User hace POST /periods/:id/close → Sistema calcula totales y cierra periodo
 Frontend muestra resultado del cierre
-
-
+```
 
  -----------------------------------------------------------------------------------
  -----------------------------------------------------------------------------------
@@ -159,6 +164,7 @@ Causa Raíz
 NestJS compiló TypeScript en dist/src/main.js en lugar de dist/main.js por configuración incorrecta.
 Solución
 Opción A (rápida): Cambiar package.json:
+```
 json{
   "scripts": {
     "start:prod": "node dist/src/main"
@@ -174,7 +180,7 @@ json{
 Lección Aprendida
 Siempre verifica localmente que npm run build genere archivos en la ruta esperada ANTES de deployar.
 
-3. DEPENDENCIES VS DEVDEPENDENCIES EN PRODUCCIÓN
+4. DEPENDENCIES VS DEVDEPENDENCIES EN PRODUCCIÓN
 Problema
 En Railway, nest build no generaba el directorio dist/ aunque se ejecutaba.
 Causa Raíz
@@ -195,6 +201,8 @@ json{
     "tsconfig-paths": "^4.2.0"
   }
 }
+```
+
 Lección Aprendida
 Regla: Todo lo que se necesite en npm run build debe estar en dependencies, no en devDependencies.
 
@@ -205,6 +213,7 @@ Causa Raíz
 Durante la fase de build, Railway/Vercel NO tienen acceso a la red interna (PostgreSQL).
 Solución
 Para Railway:
+```
 json{
   "scripts": {
     "build": "prisma generate && nest build",
@@ -224,7 +233,7 @@ Lección Aprendida
 Vercel serverless: Migraciones manuales desde local.
 Railway (servidor persistente): Migraciones en start:prod.
 
-5. TSCONFIG.JSON: MODULE NODENEXT
+6. TSCONFIG.JSON: MODULE NODENEXT
 Problema Potencial
 Configuración "module": "nodenext" puede causar incompatibilidades en builds de producción.
 Solución Preventiva
@@ -239,7 +248,7 @@ json{
 Lección Aprendida
 Mantener configuraciones lo más cercanas a los defaults de NestJS para evitar edge cases en producción.
 
-6. VARIABLES DE ENTORNO Y CORS
+7. VARIABLES DE ENTORNO Y CORS
 Problema
 Error CORS al conectar frontend Vercel con backend.
 Solución
