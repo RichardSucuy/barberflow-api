@@ -1,3 +1,4 @@
+```
 barberflow-api/
 ├── prisma/
 │   └── schema.prisma              # Modelos: User, Period, CashMovement + enums
@@ -45,6 +46,7 @@ barberflow-api/
 │
 ├── .env                                   # Variables: DATABASE_URL, JWT_SECRET, JWT_EXPIRES_IN, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
 └── package.json                           # Dependencias: NestJS, Prisma, bcrypt, JWT, google-auth-library
+```
 
 FUNCIONES POR ARCHIVO:
 AUTH:
