@@ -815,10 +815,31 @@ describe('BarberFlow API — Real PostgreSQL E2E', () => {
         .expect(201);
     }
 
-    await request(app.getHttpServer())
+    const quotaRes = await request(app.getHttpServer())
       .post('/assistant/interpret')
       .set('Authorization', `Bearer ${userB.accessToken}`)
       .send({ text: 'Consulta 11 que excede el límite por minuto' })
       .expect(429);
+
+    expect(quotaRes.body.message).toBe(
+      'Demasiadas consultas seguidas. Espera un minuto e intenta de nuevo.',
+    );
+
+    // Simular ventana vencida en PostgreSQL (expiresAt < NOW()) y verificar reset atómico a count = 1
+    await prisma.assistantQuota.update({
+      where: { key: `minute:${userB.user.id}` },
+      data: { expiresAt: new Date(Date.now() - 5_000) },
+    });
+
+    await request(app.getHttpServer())
+      .post('/assistant/interpret')
+      .set('Authorization', `Bearer ${userB.accessToken}`)
+      .send({ text: 'Consulta tras expirar ventana de minuto' })
+      .expect(201);
+
+    const resetQuota = await prisma.assistantQuota.findUnique({
+      where: { key: `minute:${userB.user.id}` },
+    });
+    expect(resetQuota?.count).toBe(1);
   });
 });

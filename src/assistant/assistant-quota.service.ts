@@ -8,6 +8,11 @@ export const DAILY_TEXT_QUOTA_LIMIT = 50;
 export const DAILY_AUDIO_QUOTA_LIMIT = 15;
 export const DAILY_QUOTA_TTL_MS = 24 * 60 * 60 * 1000;
 
+export const MINUTE_QUOTA_ERROR_MESSAGE =
+  'Demasiadas consultas seguidas. Espera un minuto e intenta de nuevo.';
+export const DAILY_QUOTA_ERROR_MESSAGE =
+  'Alcanzaste el límite diario del asistente. Intenta nuevamente mañana.';
+
 @Injectable()
 export class AssistantQuotaService {
   constructor(private readonly prisma: PrismaService) {}
@@ -16,32 +21,31 @@ export class AssistantQuotaService {
     key: string,
     limit: number,
     ttlMs: number,
+    errorMessage: string,
   ): Promise<void> {
-    const expiresAt = new Date(Date.now() + ttlMs);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + ttlMs);
 
     const rows = await this.prisma.$queryRaw<Array<{ count: number }>>`
       INSERT INTO "AssistantQuota" ("key", "count", "expiresAt", "updatedAt")
-      VALUES (${key}, 1, ${expiresAt}, NOW())
+      VALUES (${key}, 1, ${expiresAt}, ${now})
       ON CONFLICT ("key") DO UPDATE
       SET
         "count" = CASE
-          WHEN "AssistantQuota"."expiresAt" <= NOW() THEN 1
+          WHEN "AssistantQuota"."expiresAt" <= ${now} THEN 1
           ELSE "AssistantQuota"."count" + 1
         END,
         "expiresAt" = CASE
-          WHEN "AssistantQuota"."expiresAt" <= NOW() THEN EXCLUDED."expiresAt"
+          WHEN "AssistantQuota"."expiresAt" <= ${now} THEN EXCLUDED."expiresAt"
           ELSE "AssistantQuota"."expiresAt"
         END,
-        "updatedAt" = NOW()
+        "updatedAt" = ${now}
       RETURNING "count"
     `;
 
     const currentCount = Number(rows[0]?.count ?? 0);
     if (currentCount > limit) {
-      throw new HttpException(
-        'Has excedido el límite de uso del asistente. Intenta nuevamente más tarde.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      throw new HttpException(errorMessage, HttpStatus.TOO_MANY_REQUESTS);
     }
   }
 
@@ -50,11 +54,13 @@ export class AssistantQuotaService {
       `minute:${userId}`,
       MINUTE_QUOTA_LIMIT,
       MINUTE_QUOTA_TTL_MS,
+      MINUTE_QUOTA_ERROR_MESSAGE,
     );
     await this.consumeBucket(
       `day:${userId}:text`,
       DAILY_TEXT_QUOTA_LIMIT,
       DAILY_QUOTA_TTL_MS,
+      DAILY_QUOTA_ERROR_MESSAGE,
     );
   }
 
@@ -63,11 +69,13 @@ export class AssistantQuotaService {
       `minute:${userId}`,
       MINUTE_QUOTA_LIMIT,
       MINUTE_QUOTA_TTL_MS,
+      MINUTE_QUOTA_ERROR_MESSAGE,
     );
     await this.consumeBucket(
       `day:${userId}:audio`,
       DAILY_AUDIO_QUOTA_LIMIT,
       DAILY_QUOTA_TTL_MS,
+      DAILY_QUOTA_ERROR_MESSAGE,
     );
   }
 }

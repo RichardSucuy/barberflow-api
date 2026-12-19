@@ -47,10 +47,10 @@ Todas las rutas requieren `Authorization: Bearer <token>`.
   - Valida cada movimiento con `CreateMovementDto` (`@Min(0.01)`, `@Max(100000)`, tipo y fecha válidos).
   - Dentro de `prisma.$transaction`, reclama atómicamente `updateMany({ where: { id, userId, status: 'PENDING', expiresAt: { gte: now } }, data: { status: 'DONE' } })`, obtiene/abre el periodo `OPEN` (manejando `P2002`), inserta en `CashMovement` y guarda `resultMovementIds`.
 - **Validación de audio**: mínimo 16 bytes, máximo 4_000_000 bytes (4 MB) y *magic bytes* WebM (`1A 45 DF A3`) o MP4 (`ftyp` en bytes 4..7).
-- **Cuotas en PostgreSQL (incremento atómico antes de llamar a `AiProvider`, `429` al exceder)**:
-  - `minute:<userId>`: máx. 10 req/min.
-  - `day:<userId>:text`: máx. 50 interpretaciones/día.
-  - `day:<userId>:audio`: máx. 15 transcripciones/día.
+- **Cuotas en PostgreSQL (incremento atómico con reset automático al expirar `expiresAt <= NOW()`, antes de llamar a `AiProvider`)**:
+  - `minute:<userId>`: máx. 10 req/min → `429`: *"Demasiadas consultas seguidas. Espera un minuto e intenta de nuevo."*
+  - `day:<userId>:text`: máx. 50 interpretaciones/día → `429`: *"Alcanzaste el límite diario del asistente. Intenta nuevamente mañana."*
+  - `day:<userId>:audio`: máx. 15 transcripciones/día → `429`: *"Alcanzaste el límite diario del asistente. Intenta nuevamente mañana."*
 - **Proveedor Groq (`GroqAiProvider`)**:
   - STT: `whisper-large-v3-turbo` (`language: 'es'`, `response_format: 'json'`, 1..2000 chars).
   - LLM: `openai/gpt-oss-20b` por defecto (lista blanca: `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`), `tool_choice: 'none'` y *Structured Outputs* estrictos (`barberflow_intent`).
