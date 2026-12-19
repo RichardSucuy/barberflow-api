@@ -8,7 +8,19 @@ describe('MovementsController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [MovementsController],
-      providers: [MovementsService],
+      providers: [
+        {
+          provide: MovementsService,
+          useValue: {
+            create: jest.fn(),
+            update: jest.fn(),
+            remove: jest.fn(),
+            findByCurrentPeriod: jest.fn(),
+            findByPeriod: jest.fn(),
+            findByUser: jest.fn(),
+          },
+        },
+      ],
     }).compile();
 
     controller = module.get<MovementsController>(MovementsController);

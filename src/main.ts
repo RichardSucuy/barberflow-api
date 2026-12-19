@@ -1,18 +1,23 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // Leer la URL permitida desde las variables de entorno
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  // Leer uno o varios orígenes permitidos (separados por coma) desde las variables de entorno
+  const rawFrontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  const allowedOrigins = rawFrontendUrl
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 
   // 1. Habilitar CORS ANTES de los pipes y el listen
   app.enableCors({
-    origin: frontendUrl, // El puerto de tu Next.js
-    credentials: true, // Permitir envío de cookies si lo necesitas // ¡IMPORTANTE para cookies!
-    methods: 'GET,POST,PUT,DELETE',
+    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
+    credentials: true,
+    methods: 'GET,POST,PUT,PATCH,DELETE',
     allowedHeaders: [
       'Content-Type',
       'Authorization',
@@ -31,8 +36,21 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(process.env.PORT ?? process.env.APP_PORT ?? 3001);
+  // Swagger / OpenAPI expuesto únicamente fuera de producción
+  if (process.env.NODE_ENV !== 'production') {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('BarberFlow API')
+      .setDescription(
+        'API para gestión financiera de barberías: autenticación JWT/Google, periodos de caja 50/50 y movimientos auditables.',
+      )
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
 
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('docs', app, document);
+  }
+
+  await app.listen(process.env.PORT ?? process.env.APP_PORT ?? 3001);
 }
 bootstrap();
-

@@ -6,6 +6,8 @@ import { Pool } from 'pg';
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+  private readonly pool: Pool;
+
   constructor(configService: ConfigService) {
     // 1. Obtenemos la URL de forma segura desde el ConfigService
     const connectionString = configService.get<string>('DATABASE_URL');
@@ -18,6 +20,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
     // 4. Pasamos el adaptador a la clase base
     super({ adapter });
+    this.pool = pool;
   }
 
   async onModuleInit() {
@@ -26,5 +29,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   async onModuleDestroy() {
     await this.$disconnect();
+    await this.pool.end();
   }
 }
