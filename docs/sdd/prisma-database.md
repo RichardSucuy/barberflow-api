@@ -14,6 +14,7 @@ Provee acceso tipado y con pool de conexiones a PostgreSQL mediante Prisma 7 (`@
 - `prisma/migrations/20260214174731_init/migration.sql`: migración inicial.
 - `prisma/migrations/20261218223000_add_indexes_and_period_snapshots/migration.sql`: migración aditiva Fase 2 (9 columnas nullable de snapshot en `Period`, 4 índices compuestos e índice único parcial `"Period_userId_open_key"`).
 - `prisma/migrations/20261219001000_add_cash_movement_soft_delete/migration.sql`: migración aditiva Fase 4 (columna nullable `deletedAt` e índice compuesto `"CashMovement_periodId_deletedAt_idx"` en `CashMovement`, preservando intacto `"Period_userId_open_key"`).
+- `prisma/migrations/20261219022500_add_assistant_proposals_and_quotas/migration.sql`: migración aditiva Fase 5 (`AssistantProposalStatus`, tablas `AssistantProposal` y `AssistantQuota` e índice `AssistantProposal_userId_status_expiresAt_idx`, sin alterar `"Period_userId_open_key"` ni tablas existentes).
 - `prisma/scripts/01_check_duplicate_open_periods.sql`: consulta de solo lectura previa al despliegue para validar que no existan periodos `OPEN` duplicados por usuario.
 - `prisma/scripts/02_backfill_closed_period_snapshots.sql`: script SQL idempotente para poblar los snapshots de periodos `CLOSED` existentes desde `CashMovement` activos (`deletedAt IS NULL`) sin modificar ni borrar movimientos.
 - `prisma.config.ts`: configuración Prisma 7 que carga `DATABASE_URL` con `dotenv/config`.
@@ -50,3 +51,4 @@ La base de datos contiene datos históricos reales de clientes utilizados para c
 - `2026-02-14`: Migración inicial (`20260214174731_init`).
 - `2026-12-18`: Documentación SDD de capa de datos, migración aditiva Fase 2 (`20261218223000_add_indexes_and_period_snapshots`) y scripts de verificación previa y backfill en `prisma/scripts/`.
 - `2026-12-19`: Fase 4 — migración aditiva `20261219001000_add_cash_movement_soft_delete` (`CashMovement.deletedAt` + `CashMovement_periodId_deletedAt_idx`) y filtro `cm."deletedAt" IS NULL` en el backfill SQL.
+- `2026-12-19`: Fase 5 — migración aditiva `20261219022500_add_assistant_proposals_and_quotas` (`AssistantProposal`, `AssistantQuota` y enum `AssistantProposalStatus`).

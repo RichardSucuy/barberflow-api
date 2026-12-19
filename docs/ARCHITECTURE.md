@@ -27,10 +27,14 @@ flowchart LR
     API --> AUTH["AuthModule (/auth)"]
     API --> PER["PeriodsModule (/periods)"]
     API --> MOV["MovementsModule (/movements)"]
+    API --> ASS["AssistantModule (/assistant)"]
     AUTH --> PRISMA["PrismaModule (Global)"]
     PER --> PRISMA
     MOV --> PRISMA
+    ASS --> PRISMA
+    ASS --> PER
     AUTH -->|verifyIdToken| GOOGLE["Google OAuth2 API"]
+    ASS -->|STT + JSON Schema| GROQ["Groq API (AiProvider)"]
     PRISMA -->|pg.Pool + PrismaPg| PG[("PostgreSQL")]
 ```
 
@@ -53,6 +57,7 @@ flowchart LR
 erDiagram
     User ||--o{ Period : "owns"
     User ||--o{ CashMovement : "registers"
+    User ||--o{ AssistantProposal : "creates"
     Period ||--o{ CashMovement : "groups"
 
     User {
@@ -134,6 +139,8 @@ Al cerrar un periodo, las 9 métricas se persisten atómicamente como snapshot `
 | `JWT_SECRET` | Sí | — | Clave de firma y verificación de tokens JWT. |
 | `JWT_EXPIRES_IN` | Sí | — | Expiración del JWT (ej. `7d`, `24h`). |
 | `GOOGLE_CLIENT_ID` | Sí (si usa Google Auth) | — | Audience para verificar `idToken` con Google OAuth2. |
+| `GROQ_API_KEY` | Sí (si usa Assistant) | — | API key para Groq STT (`whisper-large-v3-turbo`) y Structured Outputs. |
+| `GROQ_ASSISTANT_MODEL` | No | `openai/gpt-oss-20b` | Modelo LLM permitido (`openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`). |
 | `FRONTEND_URL` | No | `http://localhost:3000` | Origen(es) permitidos por CORS (separados por coma). |
 | `PORT` / `APP_PORT` | No | `3001` | Puerto HTTP donde escucha NestJS. |
 
