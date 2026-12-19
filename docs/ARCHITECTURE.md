@@ -105,11 +105,13 @@ Todos los cálculos se realizan con **`Prisma.Decimal`** (precisión exacta de m
 - `totalAdvance` = suma de movimientos `ADVANCE` (adelantos personales)
 - `totalLocalExpense` = suma de movimientos `LOCAL_EXPENSE` (gastos del local)
 - `totalPocketLoan` = suma de movimientos `POCKET_LOAN` (dinero puesto del bolsillo del barbero)
-- `workerShare` = `totalIncome / 2`
-- `ownerShare` = `totalIncome / 2`
+- `workerShare` = `ROUND_HALF_UP(totalIncome / 2, 2)`
+- `ownerShare` = `totalIncome - workerShare` *(garantiza `workerShare + ownerShare = totalIncome` en centavos impares, ej. `15.01 → 7.51 / 7.50`)*
 - `netPayment` = `workerShare - totalAdvance + totalPocketLoan`
 - `cashInBox` = `totalIncome - totalAdvance - totalLocalExpense`
 - `ownerTakesFromCash` = `cashInBox - netPayment`
+
+Al cerrar un periodo, las 9 métricas se persisten atómicamente como snapshot `DECIMAL(14, 2)` en `Period` (dentro de una transacción con verificación `status = 'OPEN'`), permitiendo lecturas paginadas sin releer `CashMovement` (con fallback en vivo solo para registros históricos aún sin snapshot).
 
 ### 4.2 Zona Horaria de Negocio
 - Definida en `src/config/timezone.config.ts`: `BUSINESS_TIMEZONE = 'America/Guayaquil'`.

@@ -7,6 +7,15 @@ import { BUSINESS_TIMEZONE } from '../config/timezone.config';
 
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
+function isPrismaUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
+}
+
 @Injectable()
 export class MovementsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -31,20 +40,40 @@ export class MovementsService {
     return normalized;
   }
 
-  async create(userId: string, dto: CreateMovementDto) {
-    let openPeriod = await this.prisma.period.findFirst({
+  private async getOrCreateOpenPeriod(userId: string) {
+    const existing = await this.prisma.period.findFirst({
       where: {
         userId,
         status: 'OPEN',
       },
     });
 
-    if (!openPeriod) {
-      openPeriod = await this.prisma.period.create({
-        data: { userId },
-      });
+    if (existing) {
+      return existing;
     }
 
+    try {
+      return await this.prisma.period.create({
+        data: { userId },
+      });
+    } catch (error) {
+      if (isPrismaUniqueConstraintError(error)) {
+        const concurrentPeriod = await this.prisma.period.findFirst({
+          where: {
+            userId,
+            status: 'OPEN',
+          },
+        });
+        if (concurrentPeriod) {
+          return concurrentPeriod;
+        }
+      }
+      throw error;
+    }
+  }
+
+  async create(userId: string, dto: CreateMovementDto) {
+    const openPeriod = await this.getOrCreateOpenPeriod(userId);
     const utcDate = this.normalizeEffectiveDate(dto.effectiveDate);
 
     const movement = await this.prisma.cashMovement.create({

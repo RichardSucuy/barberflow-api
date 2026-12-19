@@ -32,26 +32,29 @@ Todas las rutas requieren `Authorization: Bearer <token>`.
 - **Aislamiento por usuario (Ownership)**:
   - `findById(userId, periodId)` filtra por `{ id: periodId, userId }` y lanza `NotFoundException` si no existe o pertenece a otro usuario (mitiga IDOR).
   - `closePeriod(userId, periodId)` valida existencia, ownership (`ForbiddenException` si no pertenece al usuario) y estado (`BadRequestException` si ya está `CLOSED`).
-- **Cálculo financiero unificado (`calculatePeriodSummary`)**:
-  - Usa exclusivamente `Prisma.Decimal` tanto en `closePeriod`, `findById` como en `findClosedByUser`.
-  - Fórmulas:
-    - `workerShare = totalIncome / 2`
-    - `ownerShare = totalIncome / 2`
+- **Cálculo financiero unificado (`calculatePeriodSummaryDecimals` / `calculatePeriodSummary`)**:
+  - Usa exclusivamente `Prisma.Decimal` con redondeo explícito a 2 decimales (`ROUND_HALF_UP`), idéntico al backfill SQL de Fase 2:
+    - `workerShare = totalIncome.div(2).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)`
+    - `ownerShare = totalIncome.minus(workerShare)` *(garantiza `workerShare + ownerShare = totalIncome` incluso en centavos impares, ej. `15.01 → 7.51 / 7.50`)*
     - `netPayment = workerShare - totalAdvance + totalPocketLoan`
     - `cashInBox = totalIncome - totalAdvance - totalLocalExpense`
     - `ownerTakesFromCash = cashInBox - netPayment`
-- **Serialización consistente**: en `findById`, cada movimiento en `cashMovements` serializa `amount` a `number` y `effectiveDate` a ISO string.
+- **Escritura atómica de snapshots (`closePeriod`)**:
+  - Se ejecuta dentro de `prisma.$transaction(...)` actualizando `status = 'CLOSED'`, `closedAt` y las 9 columnas snapshot `DECIMAL(14, 2)` mediante `updateMany` condicionado a `{ id: periodId, userId, status: 'OPEN' }` para evitar cierres duplicados concurrentes.
+- **Lectura optimizada con snapshots (`findClosedByUser` y `findById`)**:
+  - `findClosedByUser` lee directamente las 9 columnas snapshot de `Period` sin consultar `CashMovement`; solo si algún periodo histórico tiene `totalIncome === null` realiza una consulta en lote (*fallback* en vivo).
+  - `findById` devuelve el resumen desde el snapshot si `status === 'CLOSED'` y tiene snapshot completo, manteniendo la lista serializada de `cashMovements` (`amount: number`, `effectiveDate: string`).
+- **Resiliencia ante concurrencia (`P2002`)**:
+  - `getOrCreateOpenPeriod` captura el error Prisma `P2002` del índice único parcial `"Period_userId_open_key"` y re-consulta el periodo `OPEN` existente en lugar de devolver HTTP 500.
 
 ## 5. Dependencias e Impacto en Base de Datos
 - **Modelos Prisma**: `Period`, `CashMovement`.
 - **Módulos**: `PrismaModule`, `JwtAuthGuard` (`src/auth/guard/jwt-auth.guard.ts`).
 
 ## 6. Riesgos Conocidos / Deuda Técnica
-- **BD (Fase 2 preparada localmente, pendiente de despliegue en producción)**:
-  - Migración aditiva `20261218223000_add_indexes_and_period_snapshots` lista con índices compuestos, índice único parcial `"Period_userId_open_key"` y 9 columnas nullable de snapshot financiero en `Period`.
-  - Pendiente para fase siguiente en código (`src/periods/periods.service.ts`): persistir los snapshots al ejecutar `closePeriod()` y leerlos en `findClosedByUser()` (con fallback al cálculo dinámico si alguna fila aún estuviera en `NULL`).
-  - **Nota de redondeo**: en `prisma/scripts/02_backfill_closed_period_snapshots.sql` ya se fijó la regla exacta de centavos impares (`workerShare = ROUND(totalIncome / 2.0, 2)` y `ownerShare = totalIncome - workerShare`, garantizando `workerShare + ownerShare = totalIncome`) sobre columnas `DECIMAL(14, 2)`. Al activar la persistencia de snapshots en `PeriodsService` (Fase 3), replicar esta misma regla en `calculatePeriodSummary`.
+- **Despliegue coordinado**: aplicar la migración `20261218223000_add_indexes_and_period_snapshots` y el backfill `prisma/scripts/02_backfill_closed_period_snapshots.sql` antes o junto con el despliegue de esta versión del servicio.
 
 ## 7. Historial de Cambios Relevantes
 - `2026-12-18`: Corregido IDOR en `GET /periods/:periodId`, unificado cálculo con `Prisma.Decimal` en `findClosedByUser`, serialización de `cashMovements` en `findById`, validación de paginación con DTO y `ForbiddenException` en ownership de `closePeriod`.
-- `2026-12-18`: Preparado esquema y migración aditiva Fase 2 con columnas nullable de snapshot financiero e índices en `Period` (sin alterar aún la lógica de `PeriodsService`).
+- `2026-12-18`: Preparado esquema y migración aditiva Fase 2 con columnas nullable de snapshot financiero e índices en `Period`.
+- `2026-12-18`: Fase 3 — redondeo exacto 50/50 (`ROUND_HALF_UP` + `ownerShare = totalIncome - workerShare`), persistencia atómica de snapshots en `closePeriod`, lectura directa de snapshots en `findClosedByUser`/`findById` con fallback, y resiliencia `P2002` en `getOrCreateOpenPeriod`.

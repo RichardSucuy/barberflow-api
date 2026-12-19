@@ -1,8 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import { MovementType, Prisma } from '@prisma/client';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { MovementsService } from './movements.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreateMovementDto, MAX_MOVEMENT_AMOUNT } from './dto/create-movement.dto';
 
 describe('MovementsService', () => {
   let service: MovementsService;
@@ -69,5 +72,45 @@ describe('MovementsService', () => {
       effectiveDate: '2026-02-14T15:30:00.000Z',
     });
     expect(resFullIso.effectiveDate).toBe('2026-02-14T15:30:00.000Z');
+  });
+
+  it('should recover from Prisma P2002 race condition when creating open period in create()', async () => {
+    const concurrentOpen = { id: 'p-concurrent', userId: 'u1', status: 'OPEN' };
+    prismaMock.period.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(concurrentOpen);
+    prismaMock.period.create.mockRejectedValue({ code: 'P2002' });
+    prismaMock.cashMovement.create.mockResolvedValue({
+      id: 'm-race',
+      userId: 'u1',
+      periodId: 'p-concurrent',
+      type: MovementType.INCOME,
+      amount: new Prisma.Decimal(20),
+      effectiveDate: new Date('2026-02-14T05:00:00.000Z'),
+      description: 'Corte',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const result = await service.create('u1', {
+      type: MovementType.INCOME,
+      amount: 20,
+      effectiveDate: '2026-02-14',
+      description: 'Corte',
+    });
+
+    expect(result.periodId).toBe('p-concurrent');
+    expect(prismaMock.period.findFirst).toHaveBeenCalledTimes(2);
+  });
+
+  it('should reject CreateMovementDto amount above MAX_MOVEMENT_AMOUNT', async () => {
+    const dto = plainToInstance(CreateMovementDto, {
+      type: MovementType.INCOME,
+      amount: MAX_MOVEMENT_AMOUNT + 0.01,
+      effectiveDate: '2026-02-14',
+    });
+
+    const errors = await validate(dto);
+    expect(errors.some((e) => e.property === 'amount')).toBe(true);
   });
 });

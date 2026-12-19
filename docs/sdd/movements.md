@@ -14,7 +14,7 @@ Gestiona el registro y consulta de movimientos de caja (`INCOME`, `ADVANCE`, `LO
 - `movements.module.ts`: registra `MovementsController` y `MovementsService`.
 - `movements.controller.ts`: expone rutas protegidas por `JwtAuthGuard`.
 - `movements.service.ts`: lógica de creación (con apertura automática de periodo si no existe), normalización de fechas en `BUSINESS_TIMEZONE` y consultas filtradas por usuario.
-- `dto/create-movement.dto.ts`: validación de `type`, `amount` (`>= 0.01`, max 2 decimales), `effectiveDate` (ISO 8601) y `description` (opcional).
+- `dto/create-movement.dto.ts`: validación de `type`, `amount` (`>= 0.01`, `<= 100000`, max 2 decimales), `effectiveDate` (ISO 8601) y `description` (opcional).
 
 ## 3. Contratos HTTP (Endpoints)
 
@@ -32,8 +32,9 @@ Todas las rutas requieren `Authorization: Bearer <token>`.
 ## 4. Reglas de Negocio y Seguridad
 - **Aislamiento por usuario (Ownership)**:
   - `findByPeriod(userId, periodId)` verifica primero que el periodo exista y pertenezca a `userId`; si no, lanza `NotFoundException` (mitiga IDOR).
-- **Apertura automática de periodo**:
-  - Si al registrar un movimiento el usuario no tiene un periodo `OPEN`, `create()` crea uno automáticamente y vincula el movimiento.
+- **Apertura automática de periodo (resiliente a concurrencia)**:
+  - Si al registrar un movimiento el usuario no tiene un periodo `OPEN`, `create()` crea uno automáticamente y vincula el movimiento. Ante un conflicto concurrente Prisma `P2002` (`"Period_userId_open_key"`), captura el error y re-consulta el periodo `OPEN` existente sin devolver HTTP 500.
+- **Límite de monto**: `amount` está acotado entre `0.01` y `100000` (`MAX_MOVEMENT_AMOUNT`) con máximo 2 decimales para impedir montos absurdos u overflow.
 - **Normalización de fechas (`BUSINESS_TIMEZONE = 'America/Guayaquil'`)**:
   - Si `dto.effectiveDate` viene en formato solo fecha (`YYYY-MM-DD`), se interpreta como `YYYY-MM-DDT00:00:00` en `America/Guayaquil` y se convierte a UTC con `fromZonedTime`.
   - Si `dto.effectiveDate` incluye componente de hora/ISO completo (ej. `2026-02-14T15:30:00.000Z`), se parsea directamente con `new Date(dto.effectiveDate)` validando que no sea `Invalid Date` (`BadRequestException`).
@@ -51,3 +52,4 @@ Todas las rutas requieren `Authorization: Bearer <token>`.
 
 ## 7. Historial de Cambios Relevantes
 - `2026-12-18`: Corregido IDOR en `GET /movements/period/:periodId` y corregido parseo de `effectiveDate` para soportar tanto `YYYY-MM-DD` como ISO 8601 completo sin producir `Invalid Date`.
+- `2026-12-18`: Fase 3 — añadido `@Max(100000)` en `CreateMovementDto.amount` y manejo de concurrencia `P2002` al abrir periodo automáticamente en `MovementsService.create`.
