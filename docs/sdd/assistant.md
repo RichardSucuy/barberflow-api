@@ -26,8 +26,9 @@ Todas las rutas requieren `Authorization: Bearer <token>`.
 
 | Método | Ruta | Entrada / DTO | Respuesta | Errores |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/assistant/transcribe` | `multipart/form-data` (`file`: WebM o MP4, 16 B–4 MB) | `{ text: string }` | `400`, `401`, `429`, `502`, `503` |
-| `POST` | `/assistant/interpret` | `InterpretTextDto` (`text`: 1..1200 chars) | `propose_movements` (`proposalId`, `expiresAt`, `movements`, `message`), `summary` (`periodId`, `summary`, `message`) o `question` (`message`) | `400`, `401`, `429`, `502`, `503` |
+| `GET` | `/assistant/quota` | — *(solo lectura, no consume cuota)* | `{ audioUsed, audioLimit, audioRemaining, textUsed, textLimit, textRemaining }` | `401` |
+| `POST` | `/assistant/transcribe` | `multipart/form-data` (`file`: WebM o MP4, 16 B–4 MB) | `{ text: string, quota: { audioRemaining, audioLimit, textRemaining, textLimit } }` | `400`, `401`, `429`, `502`, `503` |
+| `POST` | `/assistant/interpret` | `InterpretTextDto` (`text`: 1..1200 chars) | `propose_movements` (`proposalId`, `expiresAt`, `movements`, `message`, `quota`), `summary` (`periodId`, `summary`, `message`, `quota`) o `question` (`message`, `quota`) | `400`, `401`, `429`, `502`, `503` |
 | `POST` | `/assistant/proposals/:id/confirm` | `ConfirmProposalDto` (opcional `{ movements?: CreateMovementDto[] }`, 1..10 ítems) | `{ proposalId, status: 'DONE', idempotent: boolean, movements }` | `400` (cancelada, expirada o validación fallida), `401`, `404` |
 | `POST` | `/assistant/proposals/:id/cancel` | Param `id` | `{ proposalId, status: 'CANCELLED' }` | `400` (ya `DONE`), `401`, `404` |
 
@@ -47,10 +48,14 @@ Todas las rutas requieren `Authorization: Bearer <token>`.
   - Valida cada movimiento con `CreateMovementDto` (`@Min(0.01)`, `@Max(100000)`, tipo y fecha válidos).
   - Dentro de `prisma.$transaction`, reclama atómicamente `updateMany({ where: { id, userId, status: 'PENDING', expiresAt: { gte: now } }, data: { status: 'DONE' } })`, obtiene/abre el periodo `OPEN` (manejando `P2002`), inserta en `CashMovement` y guarda `resultMovementIds`.
 - **Validación de audio**: mínimo 16 bytes, máximo 4_000_000 bytes (4 MB) y *magic bytes* WebM (`1A 45 DF A3`) o MP4 (`ftyp` en bytes 4..7).
-- **Cuotas en PostgreSQL (incremento atómico con reset automático al expirar `expiresAt <= NOW()`, antes de llamar a `AiProvider`)**:
+- **Tope de fechas futuras (`effectiveDate <= mañana` en `America/Guayaquil`)**:
+  - En `interpret`: si el LLM propone una fecha posterior a mañana, no se crea `AssistantProposal` y se responde `operation: 'question'` pidiendo una fecha válida.
+  - En `confirmProposal`: rechaza con `400 Bad Request` si algún movimiento editado tiene fecha posterior a mañana.
+- **Cuotas en PostgreSQL (incremento atómico con reset automático al expirar `expiresAt <= now`, antes de llamar a `AiProvider`)**:
   - `minute:<userId>`: máx. 10 req/min → `429`: *"Demasiadas consultas seguidas. Espera un minuto e intenta de nuevo."*
-  - `day:<userId>:text`: máx. 50 interpretaciones/día → `429`: *"Alcanzaste el límite diario del asistente. Intenta nuevamente mañana."*
-  - `day:<userId>:audio`: máx. 15 transcripciones/día → `429`: *"Alcanzaste el límite diario del asistente. Intenta nuevamente mañana."*
+  - `day:<userId>:text`: máx. 50 interpretaciones/día → `429`: *"Alcanzaste el límite diario de mensajes de texto. Intenta nuevamente mañana."*
+  - `day:<userId>:audio`: máx. 15 transcripciones/día → `429`: *"Alcanzaste el límite diario de notas de voz. Puedes seguir usando el asistente por texto."*
+  - `GET /assistant/quota` reporta `used: 0` cuando una ventana diaria ya expiró y nunca consume cuota.
 - **Proveedor Groq (`GroqAiProvider`)**:
   - STT: `whisper-large-v3-turbo` (`language: 'es'`, `response_format: 'json'`, 1..2000 chars).
   - LLM: `openai/gpt-oss-20b` por defecto (lista blanca: `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`), `tool_choice: 'none'` y *Structured Outputs* estrictos (`barberflow_intent`).

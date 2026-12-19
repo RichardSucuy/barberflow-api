@@ -3,7 +3,9 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AssistantQuotaService,
-  DAILY_QUOTA_ERROR_MESSAGE,
+  DAILY_AUDIO_QUOTA_ERROR_MESSAGE,
+  DAILY_AUDIO_QUOTA_LIMIT,
+  DAILY_TEXT_QUOTA_ERROR_MESSAGE,
   DAILY_TEXT_QUOTA_LIMIT,
   MINUTE_QUOTA_ERROR_MESSAGE,
   MINUTE_QUOTA_LIMIT,
@@ -12,7 +14,6 @@ import {
 describe('AssistantQuotaService', () => {
   let service: AssistantQuotaService;
 
-  // Simula la tabla AssistantQuota con la misma semántica SQL CASE WHEN expiresAt <= NOW()
   const store = new Map<string, { count: number; expiresAt: Date }>();
 
   const prismaMock = {
@@ -34,6 +35,16 @@ describe('AssistantQuotaService', () => {
         return [{ count: nextCount }];
       },
     ),
+    assistantQuota: {
+      findMany: jest.fn(async ({ where }: { where: { key: { in: string[] } } }) => {
+        return where.key.in
+          .map((key) => {
+            const entry = store.get(key);
+            return entry ? { key, ...entry } : null;
+          })
+          .filter(Boolean);
+      }),
+    },
   };
 
   beforeEach(async () => {
@@ -77,7 +88,7 @@ describe('AssistantQuotaService', () => {
     );
   });
 
-  it('should throw 429 with daily-specific message when daily quota is exceeded', async () => {
+  it('should throw 429 with daily text-specific message when daily text quota is exceeded', async () => {
     store.set('minute:u1', {
       count: 1,
       expiresAt: new Date(Date.now() + 30_000),
@@ -88,7 +99,51 @@ describe('AssistantQuotaService', () => {
     });
 
     await expect(service.consumeTextQuota('u1')).rejects.toThrow(
-      new HttpException(DAILY_QUOTA_ERROR_MESSAGE, HttpStatus.TOO_MANY_REQUESTS),
+      new HttpException(
+        DAILY_TEXT_QUOTA_ERROR_MESSAGE,
+        HttpStatus.TOO_MANY_REQUESTS,
+      ),
     );
+  });
+
+  it('should throw 429 with daily audio-specific message when daily audio quota is exceeded', async () => {
+    store.set('minute:u1', {
+      count: 1,
+      expiresAt: new Date(Date.now() + 30_000),
+    });
+    store.set('day:u1:audio', {
+      count: DAILY_AUDIO_QUOTA_LIMIT,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+
+    await expect(service.consumeAudioQuota('u1')).rejects.toThrow(
+      new HttpException(
+        DAILY_AUDIO_QUOTA_ERROR_MESSAGE,
+        HttpStatus.TOO_MANY_REQUESTS,
+      ),
+    );
+  });
+
+  it('should return quota status without consuming quota and report used = 0 for expired rows', async () => {
+    store.set('day:u1:audio', {
+      count: 4,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    store.set('day:u1:text', {
+      count: 25,
+      expiresAt: new Date(Date.now() - 10_000), // expirada
+    });
+
+    const status = await service.getQuotaStatus('u1');
+
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+    expect(status).toEqual({
+      audioUsed: 4,
+      audioLimit: DAILY_AUDIO_QUOTA_LIMIT,
+      audioRemaining: DAILY_AUDIO_QUOTA_LIMIT - 4,
+      textUsed: 0,
+      textLimit: DAILY_TEXT_QUOTA_LIMIT,
+      textRemaining: DAILY_TEXT_QUOTA_LIMIT,
+    });
   });
 });

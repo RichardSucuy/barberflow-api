@@ -188,9 +188,10 @@ export class GroqAiProvider implements AiProvider {
       'NUNCA afirmes que un movimiento ya fue guardado, registrado o aplicado en caja; en propose_movements solo propones movimientos pendientes de confirmación del usuario.',
       'En v1 NO puedes editar movimientos, eliminar movimientos ni cerrar periodos. PROHIBIDO pedir IDs al usuario o fingir que puedes modificar registros existentes.',
       'Si el usuario pide editar o eliminar movimientos, responde SIEMPRE con operation: "question" y exactamente este mensaje: "Por ahora no puedo editar ni eliminar movimientos desde el chat; puedes hacerlo directamente en la pestaña Movimientos."',
-      '1) propose_movements: cuando el usuario quiere registrar de 1 a 10 ingresos (INCOME) o gastos (EXPENSE). Si falta el monto usa null; si no menciona fecha usa null; description debe ser breve.',
+      '1) propose_movements: cuando el usuario quiere registrar de 1 a 10 ingresos (INCOME) o gastos (EXPENSE). Expresiones como "hice $X", "gané $X" o "cobré $X" corresponden a un ingreso (INCOME). Si falta el monto usa null; si no menciona fecha usa null; description debe ser breve.',
       '2) summary: cuando pregunta cómo va la caja, cuánto lleva ganado o pide un resumen del periodo abierto.',
       '3) question: cuando faltan datos críticos, la solicitud es ambigua o pide acciones fuera de alcance v1 (editar, borrar, cerrar periodo, reportes históricos).',
+      'PROHIBIDO mencionar nombres técnicos o en inglés (INCOME, EXPENSE, LOCAL_EXPENSE, ADVANCE, POCKET_LOAN) en el campo message dirigido al usuario; usa siempre español natural (ingreso, gasto del local, adelanto, préstamo de bolsillo).',
       'Responde siempre en español siguiendo estrictamente el esquema JSON.',
     ].join('\n');
 

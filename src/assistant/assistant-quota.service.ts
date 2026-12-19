@@ -10,8 +10,26 @@ export const DAILY_QUOTA_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const MINUTE_QUOTA_ERROR_MESSAGE =
   'Demasiadas consultas seguidas. Espera un minuto e intenta de nuevo.';
-export const DAILY_QUOTA_ERROR_MESSAGE =
-  'Alcanzaste el límite diario del asistente. Intenta nuevamente mañana.';
+export const DAILY_AUDIO_QUOTA_ERROR_MESSAGE =
+  'Alcanzaste el límite diario de notas de voz. Puedes seguir usando el asistente por texto.';
+export const DAILY_TEXT_QUOTA_ERROR_MESSAGE =
+  'Alcanzaste el límite diario de mensajes de texto. Intenta nuevamente mañana.';
+
+export interface AssistantQuotaStatus {
+  audioUsed: number;
+  audioLimit: number;
+  audioRemaining: number;
+  textUsed: number;
+  textLimit: number;
+  textRemaining: number;
+}
+
+export interface AssistantQuotaSummary {
+  audioRemaining: number;
+  audioLimit: number;
+  textRemaining: number;
+  textLimit: number;
+}
 
 @Injectable()
 export class AssistantQuotaService {
@@ -60,7 +78,7 @@ export class AssistantQuotaService {
       `day:${userId}:text`,
       DAILY_TEXT_QUOTA_LIMIT,
       DAILY_QUOTA_TTL_MS,
-      DAILY_QUOTA_ERROR_MESSAGE,
+      DAILY_TEXT_QUOTA_ERROR_MESSAGE,
     );
   }
 
@@ -75,7 +93,53 @@ export class AssistantQuotaService {
       `day:${userId}:audio`,
       DAILY_AUDIO_QUOTA_LIMIT,
       DAILY_QUOTA_TTL_MS,
-      DAILY_QUOTA_ERROR_MESSAGE,
+      DAILY_AUDIO_QUOTA_ERROR_MESSAGE,
     );
+  }
+
+  async getQuotaStatus(userId: string): Promise<AssistantQuotaStatus> {
+    const audioKey = `day:${userId}:audio`;
+    const textKey = `day:${userId}:text`;
+    const nowMs = Date.now();
+
+    const rows = await this.prisma.assistantQuota.findMany({
+      where: {
+        key: { in: [audioKey, textKey] },
+      },
+      select: {
+        key: true,
+        count: true,
+        expiresAt: true,
+      },
+    });
+
+    const byKey = new Map(rows.map((r) => [r.key, r]));
+
+    const audioRow = byKey.get(audioKey);
+    const textRow = byKey.get(textKey);
+
+    const audioUsed =
+      audioRow && audioRow.expiresAt.getTime() > nowMs ? audioRow.count : 0;
+    const textUsed =
+      textRow && textRow.expiresAt.getTime() > nowMs ? textRow.count : 0;
+
+    return {
+      audioUsed,
+      audioLimit: DAILY_AUDIO_QUOTA_LIMIT,
+      audioRemaining: Math.max(0, DAILY_AUDIO_QUOTA_LIMIT - audioUsed),
+      textUsed,
+      textLimit: DAILY_TEXT_QUOTA_LIMIT,
+      textRemaining: Math.max(0, DAILY_TEXT_QUOTA_LIMIT - textUsed),
+    };
+  }
+
+  async getQuotaSummary(userId: string): Promise<AssistantQuotaSummary> {
+    const status = await this.getQuotaStatus(userId);
+    return {
+      audioRemaining: status.audioRemaining,
+      audioLimit: status.audioLimit,
+      textRemaining: status.textRemaining,
+      textLimit: status.textLimit,
+    };
   }
 }
