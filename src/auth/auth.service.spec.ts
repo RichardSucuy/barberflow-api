@@ -58,4 +58,14 @@ describe('AuthService', () => {
       UnauthorizedException,
     );
   });
+
+  it('should throw UnauthorizedException (401) when verifyIdToken rejects (invalid/expired/wrong audience)', async () => {
+    jest
+      .spyOn((service as any).googleClient, 'verifyIdToken')
+      .mockRejectedValue(new Error('Wrong number of segments in token'));
+
+    await expect(service.googleAuth({ idToken: 'invalid-token' })).rejects.toThrow(
+      new UnauthorizedException('Token de Google inválido'),
+    );
+  });
 });

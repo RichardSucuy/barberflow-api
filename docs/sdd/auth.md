@@ -48,3 +48,4 @@ Gestiona el registro de usuarios, autenticación con credenciales locales (`emai
 
 ## 7. Historial de Cambios Relevantes
 - `2026-12-18`: Validación de `email_verified` en Google OAuth, captura de errores de `verifyIdToken` como `401 UnauthorizedException` y vinculación segura de `providerId`. Documentación SDD inicial.
+- `2026-12-19`: Agregadas pruebas unitarias y E2E reales (`barberflow_test`) verificando que tokens de Google inválidos/expirados devuelven `401 Unauthorized` (nunca `500`).

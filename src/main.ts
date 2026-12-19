@@ -2,28 +2,13 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { buildCorsOptions } from './config/cors.config';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // Leer uno o varios orígenes permitidos (separados por coma) desde las variables de entorno
-  const rawFrontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-  const allowedOrigins = rawFrontendUrl
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-
   // 1. Habilitar CORS ANTES de los pipes y el listen
-  app.enableCors({
-    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
-    credentials: true,
-    methods: 'GET,POST,PUT,PATCH,DELETE',
-    allowedHeaders: [
-      'Content-Type',
-      'Authorization',
-      'Accept',
-    ],
-  });
+  app.enableCors(buildCorsOptions(process.env.FRONTEND_URL));
 
   app.enableShutdownHooks();
 

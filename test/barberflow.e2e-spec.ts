@@ -498,4 +498,28 @@ describe('BarberFlow API — Real PostgreSQL E2E', () => {
       .set('Authorization', `Bearer ${userA.accessToken}`)
       .expect(404);
   });
+
+  it('10. POST /auth/google with an invalid idToken responds 401 Unauthorized (never 500)', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/auth/google')
+      .send({ idToken: 'not-a-valid-google-id-token' })
+      .expect(401);
+
+    expect(res.body.statusCode).toBe(401);
+  });
+
+  it('11. CORS preflight OPTIONS /movements/123 includes PATCH in access-control-allow-methods', async () => {
+    const allowedOrigin = (process.env.FRONTEND_URL || 'http://localhost:3000')
+      .split(',')[0]
+      .trim();
+
+    const res = await request(app.getHttpServer())
+      .options('/movements/123')
+      .set('Origin', allowedOrigin)
+      .set('Access-Control-Request-Method', 'PATCH')
+      .expect(204);
+
+    const allowMethods = res.headers['access-control-allow-methods'] ?? '';
+    expect(allowMethods.toUpperCase()).toContain('PATCH');
+  });
 });
