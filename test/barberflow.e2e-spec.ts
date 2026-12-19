@@ -563,7 +563,13 @@ describe('BarberFlow API — Real PostgreSQL E2E', () => {
       })
       .expect(201);
 
-    expect(res.body).toEqual({ text: 'Registra un corte de 18 dólares' });
+    expect(res.body.text).toBe('Registra un corte de 18 dólares');
+    expect(res.body.quota).toEqual({
+      audioRemaining: 14,
+      audioLimit: 15,
+      textRemaining: 50,
+      textLimit: 50,
+    });
     expect(aiProviderMock.transcribeAudio).toHaveBeenCalledTimes(1);
   });
 
@@ -815,10 +821,137 @@ describe('BarberFlow API — Real PostgreSQL E2E', () => {
         .expect(201);
     }
 
-    await request(app.getHttpServer())
+    const quotaRes = await request(app.getHttpServer())
       .post('/assistant/interpret')
       .set('Authorization', `Bearer ${userB.accessToken}`)
       .send({ text: 'Consulta 11 que excede el límite por minuto' })
       .expect(429);
+
+    expect(quotaRes.body.message).toBe(
+      'Demasiadas consultas seguidas. Espera un minuto e intenta de nuevo.',
+    );
+
+    // Simular ventana vencida en PostgreSQL (expiresAt < NOW()) y verificar reset atómico a count = 1
+    await prisma.assistantQuota.update({
+      where: { key: `minute:${userB.user.id}` },
+      data: { expiresAt: new Date(Date.now() - 5_000) },
+    });
+
+    await request(app.getHttpServer())
+      .post('/assistant/interpret')
+      .set('Authorization', `Bearer ${userB.accessToken}`)
+      .send({ text: 'Consulta tras expirar ventana de minuto' })
+      .expect(201);
+
+    const resetQuota = await prisma.assistantQuota.findUnique({
+      where: { key: `minute:${userB.user.id}` },
+    });
+    expect(resetQuota?.count).toBe(1);
+  });
+
+  it('16. GET /assistant/quota reports usage without consuming quota, /interpret includes quota, and future dates (> tomorrow) are rejected', async () => {
+    const { user, accessToken } = await registerAndLogin({
+      name: 'Barbero Quota & Fechas',
+      email: 'quota-dates@barberflow.test',
+      password: 'Password123!',
+    });
+
+    // GET /assistant/quota inicial sin consumir cuota
+    const q1 = await request(app.getHttpServer())
+      .get('/assistant/quota')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+
+    expect(q1.body).toEqual({
+      audioUsed: 0,
+      audioLimit: 15,
+      audioRemaining: 15,
+      textUsed: 0,
+      textLimit: 50,
+      textRemaining: 50,
+    });
+
+    // POST /assistant/interpret con fecha futura (> mañana) -> devuelve question SIN crear AssistantProposal + incluye quota
+    aiProviderMock.interpretText.mockResolvedValueOnce({
+      operation: 'propose_movements',
+      message: 'Propuesta futura',
+      movements: [
+        {
+          type: 'INCOME',
+          amount: 25,
+          description: 'Corte futuro',
+          effectiveDate: '2099-12-31',
+        },
+      ],
+    });
+
+    const futureInterpretRes = await request(app.getHttpServer())
+      .post('/assistant/interpret')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ text: 'Corte el 31 de diciembre de 2099 por 25 dólares' })
+      .expect(201);
+
+    expect(futureInterpretRes.body.operation).toBe('question');
+    expect(futureInterpretRes.body.quota).toEqual({
+      audioRemaining: 15,
+      audioLimit: 15,
+      textRemaining: 49,
+      textLimit: 50,
+    });
+
+    const proposalsCount = await prisma.assistantProposal.count({
+      where: { userId: user.id },
+    });
+    expect(proposalsCount).toBe(0);
+
+    // Crear propuesta válida y confirmar con fecha futura editada -> 400 Bad Request
+    aiProviderMock.interpretText.mockResolvedValueOnce({
+      operation: 'propose_movements',
+      message: 'Propuesta válida',
+      movements: [
+        {
+          type: 'INCOME',
+          amount: 15,
+          description: 'Corte hoy',
+          effectiveDate: null,
+        },
+      ],
+    });
+
+    const validPropRes = await request(app.getHttpServer())
+      .post('/assistant/interpret')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ text: 'Hice $15 en un corte' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/assistant/proposals/${validPropRes.body.proposalId}/confirm`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        movements: [
+          {
+            type: 'INCOME',
+            amount: 15,
+            effectiveDate: '2099-01-15',
+            description: 'Editado a fecha futura',
+          },
+        ],
+      })
+      .expect(400);
+
+    // Verificar GET /assistant/quota refleja exactamente 2 usos de texto y no consume cuota adicional
+    const q2 = await request(app.getHttpServer())
+      .get('/assistant/quota')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+
+    expect(q2.body).toEqual({
+      audioUsed: 0,
+      audioLimit: 15,
+      audioRemaining: 15,
+      textUsed: 2,
+      textLimit: 50,
+      textRemaining: 48,
+    });
   });
 });

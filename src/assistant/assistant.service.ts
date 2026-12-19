@@ -7,6 +7,7 @@ import {
 import { CashMovement, MovementType, Prisma } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { addDays } from 'date-fns';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { BUSINESS_TIMEZONE } from '../config/timezone.config';
 import { CreateMovementDto } from '../movements/dto/create-movement.dto';
@@ -78,6 +79,33 @@ export class AssistantService {
     return normalized;
   }
 
+  private getTodayBusinessDateIso(): string {
+    return formatInTimeZone(new Date(), BUSINESS_TIMEZONE, 'yyyy-MM-dd');
+  }
+
+  private getMaxAllowedBusinessDateIso(): string {
+    return formatInTimeZone(
+      addDays(new Date(), 1),
+      BUSINESS_TIMEZONE,
+      'yyyy-MM-dd',
+    );
+  }
+
+  private extractBusinessDateIso(rawDate: string): string {
+    if (DATE_ONLY_REGEX.test(rawDate)) {
+      return rawDate;
+    }
+    const parsed = new Date(rawDate);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new BadRequestException('Fecha efectiva inválida');
+    }
+    return formatInTimeZone(parsed, BUSINESS_TIMEZONE, 'yyyy-MM-dd');
+  }
+
+  private isDateBeyondTomorrow(rawDate: string, maxDateIso: string): boolean {
+    return this.extractBusinessDateIso(rawDate) > maxDateIso;
+  }
+
   private mapToMovementType(
     rawType: MovementType | AssistantMovementIntentType | string,
   ): MovementType {
@@ -124,10 +152,21 @@ export class AssistantService {
         );
       }
 
+      const maxDateIso = this.getMaxAllowedBusinessDateIso();
+      if (this.isDateBeyondTomorrow(candidate.effectiveDate, maxDateIso)) {
+        throw new BadRequestException(
+          'La fecha efectiva no puede ser posterior a mañana',
+        );
+      }
+
       validated.push(candidate);
     }
 
     return validated;
+  }
+
+  async getQuota(userId: string) {
+    return this.quotaService.getQuotaStatus(userId);
   }
 
   async transcribe(userId: string, file: UploadedAudioFile | undefined) {
@@ -139,8 +178,9 @@ export class AssistantService {
       mimeType,
       filename,
     );
+    const quota = await this.quotaService.getQuotaSummary(userId);
 
-    return { text };
+    return { text, quota };
   }
 
   async interpret(userId: string, dto: InterpretTextDto) {
@@ -151,12 +191,10 @@ export class AssistantService {
 
     await this.quotaService.consumeTextQuota(userId);
 
-    const todayIso = formatInTimeZone(
-      new Date(),
-      BUSINESS_TIMEZONE,
-      'yyyy-MM-dd',
-    );
+    const todayIso = this.getTodayBusinessDateIso();
+    const maxDateIso = this.getMaxAllowedBusinessDateIso();
     const intent = await this.aiProvider.interpretText(trimmedText, todayIso);
+    const quota = await this.quotaService.getQuotaSummary(userId);
 
     if (intent.operation === 'summary') {
       const openPeriod = await this.periodsService.getOrCreateOpenPeriod(userId);
@@ -179,6 +217,7 @@ export class AssistantService {
           cashInBox: detail.cashInBox,
           ownerTakesFromCash: detail.ownerTakesFromCash,
         },
+        quota,
       };
     }
 
@@ -191,6 +230,18 @@ export class AssistantService {
           effectiveDate: m.effectiveDate ?? todayIso,
         }),
       );
+
+      const hasFutureDate = normalizedMovements.some((m) =>
+        this.isDateBeyondTomorrow(m.effectiveDate, maxDateIso),
+      );
+      if (hasFutureDate) {
+        return {
+          operation: 'question' as const,
+          message:
+            'No puedo registrar movimientos con una fecha posterior a mañana. Por favor indícame una fecha válida (hasta hoy o mañana).',
+          quota,
+        };
+      }
 
       const serverMessage = `Propuesta lista (${normalizedMovements.length} movimiento(s)). Revisa y confirma para guardarlos en caja.`;
       const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MS);
@@ -214,12 +265,14 @@ export class AssistantService {
         expiresAt: proposal.expiresAt.toISOString(),
         movements: normalizedMovements,
         message: serverMessage,
+        quota,
       };
     }
 
     return {
       operation: 'question' as const,
       message: intent.message,
+      quota,
     };
   }
 

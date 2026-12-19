@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   Param,
   Post,
   Req,
@@ -30,6 +31,20 @@ import type { UploadedAudioFile } from './utils/audio-validation.util';
 @UseGuards(JwtAuthGuard)
 export class AssistantController {
   constructor(private readonly assistantService: AssistantService) {}
+
+  @Get('quota')
+  @ApiOperation({
+    summary: 'Consultar el uso y saldo disponible de cuotas diarias del asistente sin consumir cuota',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Estado actual de cuotas diarias ({ audioUsed, audioLimit, audioRemaining, textUsed, textLimit, textRemaining })',
+  })
+  @ApiResponse({ status: 401, description: 'No autenticado' })
+  getQuota(@Req() req) {
+    return this.assistantService.getQuota(req.user.userId);
+  }
 
   @Post('transcribe')
   @UseInterceptors(

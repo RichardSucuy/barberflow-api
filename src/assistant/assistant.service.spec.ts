@@ -41,6 +41,15 @@ describe('AssistantService', () => {
   const quotaServiceMock = {
     consumeAudioQuota: jest.fn(),
     consumeTextQuota: jest.fn(),
+    getQuotaStatus: jest.fn(),
+    getQuotaSummary: jest.fn(),
+  };
+
+  const defaultQuotaSummary = {
+    audioRemaining: 15,
+    audioLimit: 15,
+    textRemaining: 49,
+    textLimit: 50,
   };
 
   const aiProviderMock: jest.Mocked<AiProvider> = {
@@ -55,6 +64,15 @@ describe('AssistantService', () => {
     );
     quotaServiceMock.consumeAudioQuota.mockResolvedValue(undefined);
     quotaServiceMock.consumeTextQuota.mockResolvedValue(undefined);
+    quotaServiceMock.getQuotaSummary.mockResolvedValue(defaultQuotaSummary);
+    quotaServiceMock.getQuotaStatus.mockResolvedValue({
+      audioUsed: 0,
+      audioLimit: 15,
+      audioRemaining: 15,
+      textUsed: 1,
+      textLimit: 50,
+      textRemaining: 49,
+    });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -109,7 +127,10 @@ describe('AssistantService', () => {
       'audio/webm',
       'audio.webm',
     );
-    expect(result).toEqual({ text: 'Corte de 15 dólares' });
+    expect(result).toEqual({
+      text: 'Corte de 15 dólares',
+      quota: defaultQuotaSummary,
+    });
   });
 
   it('should create PENDING AssistantProposal on propose_movements without inserting CashMovement', async () => {
@@ -189,7 +210,54 @@ describe('AssistantService', () => {
     expect(result).toEqual({
       operation: 'question',
       message: '¿Qué monto cobraste por el corte?',
+      quota: defaultQuotaSummary,
     });
+  });
+
+  it('should return question without creating proposal when LLM proposes a future date beyond tomorrow', async () => {
+    aiProviderMock.interpretText.mockResolvedValue({
+      operation: 'propose_movements',
+      message: 'Propuesta futura',
+      movements: [
+        {
+          type: 'INCOME',
+          amount: 20,
+          description: 'Corte futuro',
+          effectiveDate: '2099-01-01',
+        },
+      ],
+    });
+
+    const result = await service.interpret('u1', {
+      text: 'Corte el 1 de enero de 2099 por 20 dólares',
+    });
+
+    expect(result.operation).toBe('question');
+    expect(result.quota).toEqual(defaultQuotaSummary);
+    expect(prismaMock.assistantProposal.create).not.toHaveBeenCalled();
+  });
+
+  it('should reject confirmProposal with 400 when edited movement date is beyond tomorrow', async () => {
+    prismaMock.assistantProposal.findFirst.mockResolvedValue({
+      id: 'prop-future',
+      userId: 'u1',
+      status: 'PENDING',
+      expiresAt: new Date(Date.now() + 60_000),
+      payload: { movements: [], message: '' },
+    });
+
+    await expect(
+      service.confirmProposal('u1', 'prop-future', {
+        movements: [
+          {
+            type: MovementType.INCOME,
+            amount: 15,
+            effectiveDate: '2099-05-01',
+            description: 'Corte futuro',
+          },
+        ],
+      }),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('should propagate 429 when quota is exceeded without calling AI provider', async () => {
