@@ -45,11 +45,25 @@ model Period {
   userId    String
   status    PeriodStatus @default(OPEN)
   closedAt  DateTime?
-  
+
+  // Snapshot financiero al cerrar el periodo (nullable para compatibilidad aditiva)
+  totalIncome        Decimal? @db.Decimal(14, 2)
+  totalAdvance       Decimal? @db.Decimal(14, 2)
+  totalLocalExpense  Decimal? @db.Decimal(14, 2)
+  totalPocketLoan    Decimal? @db.Decimal(14, 2)
+  workerShare        Decimal? @db.Decimal(14, 2)
+  ownerShare         Decimal? @db.Decimal(14, 2)
+  netPayment         Decimal? @db.Decimal(14, 2)
+  cashInBox          Decimal? @db.Decimal(14, 2)
+  ownerTakesFromCash Decimal? @db.Decimal(14, 2)
+
   createdAt DateTime @default(now())
-  
+
   user          User           @relation(fields: [userId], references: [id])
   cashMovements CashMovement[]
+
+  @@index([userId, status])
+  @@index([userId, closedAt])
 }
 
 model CashMovement {
@@ -60,12 +74,15 @@ model CashMovement {
   amount        Decimal      @db.Decimal(10, 2)
   effectiveDate DateTime
   description   String?
-  
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   user   User    @relation(fields: [userId], references: [id])
   period Period? @relation(fields: [periodId], references: [id])
+
+  @@index([periodId, effectiveDate])
+  @@index([userId, effectiveDate])
 }
 
 enum MovementType {

@@ -10,8 +10,11 @@
 Provee acceso tipado y con pool de conexiones a PostgreSQL mediante Prisma 7 (`@prisma/adapter-pg` + `pg.Pool`), gestionando el ciclo de vida de conexión y las migraciones versionadas.
 
 ## 2. Estructura de Archivos
-- `prisma/schema.prisma`: definición de modelos (`User`, `Period`, `CashMovement`) y enums (`AuthProvider`, `PeriodStatus`, `MovementType`).
+- `prisma/schema.prisma`: definición de modelos (`User`, `Period`, `CashMovement`), índices compuestos, columnas nullable de snapshot financiero en `Period` y enums (`AuthProvider`, `PeriodStatus`, `MovementType`).
 - `prisma/migrations/20260214174731_init/migration.sql`: migración inicial.
+- `prisma/migrations/20261218223000_add_indexes_and_period_snapshots/migration.sql`: migración aditiva Fase 2 (9 columnas nullable de snapshot en `Period`, 4 índices compuestos e índice único parcial `"Period_userId_open_key"`).
+- `prisma/scripts/01_check_duplicate_open_periods.sql`: consulta de solo lectura previa al despliegue para validar que no existan periodos `OPEN` duplicados por usuario.
+- `prisma/scripts/02_backfill_closed_period_snapshots.sql`: script SQL idempotente para poblar los snapshots de periodos `CLOSED` existentes desde `CashMovement` sin modificar ni borrar movimientos.
 - `prisma.config.ts`: configuración Prisma 7 que carga `DATABASE_URL` con `dotenv/config`.
 - `src/prisma/prisma.module.ts`: módulo `@Global()` que exporta `PrismaService`.
 - `src/prisma/prisma.service.ts`: extiende `PrismaClient`, crea `pg.Pool` + `PrismaPg`, implementa `OnModuleInit` (`$connect`) y `OnModuleDestroy` (`$disconnect`).
@@ -23,18 +26,25 @@ La base de datos contiene datos históricos reales de clientes utilizados para c
    - Agregar índices (`CREATE INDEX`).
    - Agregar columnas nuevas como `NULL` o con valor por defecto.
    - Ejecutar *backfill* verificado antes de endurecer restricciones.
-3. Antes de aplicar cualquier migración en producción, tomar un respaldo previo (`pg_dump`) y validar `prisma migrate status`.
+3. Antes de aplicar cualquier migración en producción, tomar un respaldo previo (`pg_dump`), ejecutar `prisma/scripts/01_check_duplicate_open_periods.sql` y validar `prisma migrate status`.
 
-## 4. Plan de Mejora de Esquema (Fase 2 — Pendiente de Aprobación)
-Cambios 100% no destructivos recomendados para escalar analítica y consistencia sin perder ningún dato existente:
-1. **Índices de rendimiento y analítica**:
-   - `@@index([userId, status])` y `@@index([userId, closedAt])` en `Period`.
-   - `@@index([periodId, effectiveDate])` y `@@index([userId, effectiveDate])` en `CashMovement`.
-2. **Integridad de periodo único abierto**:
-   - Índice único parcial SQL: `CREATE UNIQUE INDEX "Period_one_open_per_user_idx" ON "Period" ("userId") WHERE status = 'OPEN';` (previa verificación de que ningún usuario tenga >1 periodo `OPEN`).
-3. **Snapshots opcionales de cierre en `Period` (para reportes rápidos)**:
-   - Columnas `Decimal(10, 2)` nullable (`totalIncome`, `totalAdvance`, `totalLocalExpense`, `totalPocketLoan`, `workerShare`, `ownerShare`, `netPayment`, `cashInBox`, `ownerTakesFromCash`) + script SQL de *backfill* calculado desde `CashMovement` para periodos ya cerrados, manteniendo intactos todos los `CashMovement` históricos.
+## 4. Migración Fase 2 (Preparada localmente — Pendiente de ejecución controlada en producción)
+1. **Índices compuestos**:
+   - `Period(userId, status)` (`"Period_userId_status_idx"`)
+   - `Period(userId, closedAt)` (`"Period_userId_closedAt_idx"`)
+   - `CashMovement(periodId, effectiveDate)` (`"CashMovement_periodId_effectiveDate_idx"`)
+   - `CashMovement(userId, effectiveDate)` (`"CashMovement_userId_effectiveDate_idx"`)
+2. **Índice único parcial**:
+   - `CREATE UNIQUE INDEX "Period_userId_open_key" ON "Period" ("userId") WHERE status = 'OPEN';`
+3. **Columnas snapshot nullable `@db.Decimal(14, 2)` en `Period`** *(precisión ampliada para evitar overflow al acumular múltiples movimientos)*:
+   - `totalIncome`, `totalAdvance`, `totalLocalExpense`, `totalPocketLoan`, `workerShare`, `ownerShare`, `netPayment`, `cashInBox`, `ownerTakesFromCash`.
+   - En el backfill SQL (`02_backfill_closed_period_snapshots.sql`), el reparto 50/50 garantiza cuadre exacto de centavos impares con `workerShare = ROUND(totalIncome / 2.0, 2)` y `ownerShare = totalIncome - workerShare` (`workerShare + ownerShare = totalIncome`).
+4. **Orden seguro de aplicación en producción**:
+   1. Respaldo (`pg_dump`).
+   2. Ejecutar `prisma/scripts/01_check_duplicate_open_periods.sql` (confirmar 0 filas).
+   3. Aplicar migración (`npx prisma migrate deploy`).
+   4. Ejecutar `prisma/scripts/02_backfill_closed_period_snapshots.sql`.
 
 ## 5. Historial de Cambios Relevantes
 - `2026-02-14`: Migración inicial (`20260214174731_init`).
-- `2026-12-18`: Documentación SDD de capa de datos y política de migraciones no destructivas.
+- `2026-12-18`: Documentación SDD de capa de datos, migración aditiva Fase 2 (`20261218223000_add_indexes_and_period_snapshots`) y scripts de verificación previa y backfill en `prisma/scripts/`.

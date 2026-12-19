@@ -69,6 +69,15 @@ erDiagram
         uuid userId FK
         PeriodStatus status "OPEN | CLOSED"
         datetime closedAt "nullable"
+        decimal totalIncome "nullable Decimal(14,2) snapshot"
+        decimal totalAdvance "nullable Decimal(14,2) snapshot"
+        decimal totalLocalExpense "nullable Decimal(14,2) snapshot"
+        decimal totalPocketLoan "nullable Decimal(14,2) snapshot"
+        decimal workerShare "nullable Decimal(14,2) snapshot"
+        decimal ownerShare "nullable Decimal(14,2) snapshot"
+        decimal netPayment "nullable Decimal(14,2) snapshot"
+        decimal cashInBox "nullable Decimal(14,2) snapshot"
+        decimal ownerTakesFromCash "nullable Decimal(14,2) snapshot"
         datetime createdAt
     }
 

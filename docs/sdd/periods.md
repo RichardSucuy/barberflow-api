@@ -47,10 +47,11 @@ Todas las rutas requieren `Authorization: Bearer <token>`.
 - **Módulos**: `PrismaModule`, `JwtAuthGuard` (`src/auth/guard/jwt-auth.guard.ts`).
 
 ## 6. Riesgos Conocidos / Deuda Técnica
-- **BD (Fase 2 — no destructivo)**:
-  - Falta índice único parcial en PostgreSQL (`UNIQUE ("userId") WHERE status = 'OPEN'`) para evitar condiciones de carrera ante dos requests concurrentes al crear periodo abierto.
-  - Falta índice compuesto en `Period(userId, status)` y `Period(userId, closedAt)`.
-  - Evaluar columnas opcionales de *snapshot* financiero en `Period` (con backfill desde `CashMovement`) para acelerar analítica y preservar liquidaciones históricas si en el futuro cambia la regla 50/50.
+- **BD (Fase 2 preparada localmente, pendiente de despliegue en producción)**:
+  - Migración aditiva `20261218223000_add_indexes_and_period_snapshots` lista con índices compuestos, índice único parcial `"Period_userId_open_key"` y 9 columnas nullable de snapshot financiero en `Period`.
+  - Pendiente para fase siguiente en código (`src/periods/periods.service.ts`): persistir los snapshots al ejecutar `closePeriod()` y leerlos en `findClosedByUser()` (con fallback al cálculo dinámico si alguna fila aún estuviera en `NULL`).
+  - **Nota de redondeo**: en `prisma/scripts/02_backfill_closed_period_snapshots.sql` ya se fijó la regla exacta de centavos impares (`workerShare = ROUND(totalIncome / 2.0, 2)` y `ownerShare = totalIncome - workerShare`, garantizando `workerShare + ownerShare = totalIncome`) sobre columnas `DECIMAL(14, 2)`. Al activar la persistencia de snapshots en `PeriodsService` (Fase 3), replicar esta misma regla en `calculatePeriodSummary`.
 
 ## 7. Historial de Cambios Relevantes
 - `2026-12-18`: Corregido IDOR en `GET /periods/:periodId`, unificado cálculo con `Prisma.Decimal` en `findClosedByUser`, serialización de `cashMovements` en `findById`, validación de paginación con DTO y `ForbiddenException` en ownership de `closePeriod`.
+- `2026-12-18`: Preparado esquema y migración aditiva Fase 2 con columnas nullable de snapshot financiero e índices en `Period` (sin alterar aún la lógica de `PeriodsService`).

@@ -49,6 +49,7 @@ desktop.ini
 *.dump
 *.sql
 !prisma/migrations/**/*.sql
+!prisma/scripts/**/*.sql
 
 # temp directory
 .temp
