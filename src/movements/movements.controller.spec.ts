@@ -13,6 +13,8 @@ describe('MovementsController', () => {
           provide: MovementsService,
           useValue: {
             create: jest.fn(),
+            update: jest.fn(),
+            remove: jest.fn(),
             findByCurrentPeriod: jest.fn(),
             findByPeriod: jest.fn(),
             findByUser: jest.fn(),

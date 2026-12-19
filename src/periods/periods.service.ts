@@ -10,6 +10,7 @@ import { MovementType, Period, Prisma } from '@prisma/client';
 interface MovementAmountEntry {
   type: MovementType;
   amount: Prisma.Decimal;
+  deletedAt?: Date | null;
 }
 
 interface PeriodSnapshotDecimals {
@@ -54,23 +55,24 @@ export class PeriodsService {
     movements: MovementAmountEntry[],
   ): PeriodSnapshotDecimals {
     const zero = new Prisma.Decimal(0);
+    const activeMovements = movements.filter((m) => m.deletedAt == null);
 
-    const totalIncome = movements
+    const totalIncome = activeMovements
       .filter((m) => m.type === 'INCOME')
       .reduce((sum, m) => sum.add(m.amount), zero)
       .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
-    const totalAdvance = movements
+    const totalAdvance = activeMovements
       .filter((m) => m.type === 'ADVANCE')
       .reduce((sum, m) => sum.add(m.amount), zero)
       .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
-    const totalLocalExpense = movements
+    const totalLocalExpense = activeMovements
       .filter((m) => m.type === 'LOCAL_EXPENSE')
       .reduce((sum, m) => sum.add(m.amount), zero)
       .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
-    const totalPocketLoan = movements
+    const totalPocketLoan = activeMovements
       .filter((m) => m.type === 'POCKET_LOAN')
       .reduce((sum, m) => sum.add(m.amount), zero)
       .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
@@ -214,6 +216,7 @@ export class PeriodsService {
         where: {
           periodId: { in: legacyPeriodIds },
           userId,
+          deletedAt: null,
         },
         select: {
           periodId: true,
@@ -255,7 +258,11 @@ export class PeriodsService {
     return this.prisma.$transaction(async (tx) => {
       const period = await tx.period.findUnique({
         where: { id: periodId },
-        include: { cashMovements: true },
+        include: {
+          cashMovements: {
+            where: { deletedAt: null },
+          },
+        },
       });
 
       if (!period) {
@@ -313,6 +320,7 @@ export class PeriodsService {
       },
       include: {
         cashMovements: {
+          where: { deletedAt: null },
           orderBy: { effectiveDate: 'asc' },
         },
       },

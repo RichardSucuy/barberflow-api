@@ -39,8 +39,10 @@ npm run start:dev
 | :--- | :--- | :--- | :--- |
 | **Auth** | `/auth` | Registro local, login, Google OAuth (ID Token) y perfil autenticado (`/me`) con JWT. | [auth.md](docs/sdd/auth.md) |
 | **Periods** | `/periods` | Ciclo de vida de periodos (`OPEN` / `CLOSED`), cierre con liquidación 50/50 e historial paginado. | [periods.md](docs/sdd/periods.md) |
-| **Movements** | `/movements` | Registro y consulta de movimientos de caja (`INCOME`, `ADVANCE`, `LOCAL_EXPENSE`, `POCKET_LOAN`) en zona horaria de negocio. | [movements.md](docs/sdd/movements.md) |
+| **Movements** | `/movements` | CRUD auditable de movimientos de caja (`POST`, `GET`, `PATCH`, `DELETE` con soft delete `deletedAt`) en zona horaria de negocio. | [movements.md](docs/sdd/movements.md) |
 | **Prisma / DB** | *(interno)* | Conexión PostgreSQL con pool (`pg` + `@prisma/adapter-pg`), esquema y migraciones. | [prisma-database.md](docs/sdd/prisma-database.md) |
+
+> **Swagger / OpenAPI**: disponible en `http://localhost:3001/docs` cuando `NODE_ENV !== 'production'`.
 
 ---
 

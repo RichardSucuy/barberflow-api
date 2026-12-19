@@ -206,4 +206,26 @@ describe('PeriodsService', () => {
     expect(result).toEqual(existingOpen);
     expect(prismaMock.period.findFirst).toHaveBeenCalledTimes(2);
   });
+
+  it('should exclude soft-deleted movements (deletedAt != null) when calculating summaries', async () => {
+    prismaMock.period.findUnique.mockResolvedValue({
+      id: 'p-soft',
+      userId: 'user-1',
+      status: 'OPEN',
+      cashMovements: [
+        { type: MovementType.INCOME, amount: new Prisma.Decimal('20.00'), deletedAt: null },
+        { type: MovementType.INCOME, amount: new Prisma.Decimal('500.00'), deletedAt: new Date() },
+        { type: MovementType.ADVANCE, amount: new Prisma.Decimal('5.00'), deletedAt: new Date() },
+      ],
+    });
+    prismaMock.period.updateMany.mockResolvedValue({ count: 1 });
+
+    const result = await service.closePeriod('user-1', 'p-soft');
+
+    expect(result.totalIncome).toBe(20);
+    expect(result.totalAdvance).toBe(0);
+    expect(result.workerShare).toBe(10);
+    expect(result.ownerShare).toBe(10);
+    expect(result.netPayment).toBe(10);
+  });
 });

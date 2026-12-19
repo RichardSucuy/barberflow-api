@@ -23,7 +23,9 @@ WITH aggregated AS (
     COALESCE(SUM(CASE WHEN cm."type" = 'LOCAL_EXPENSE' THEN cm."amount" ELSE 0 END), 0)::DECIMAL(14,2) AS total_local_expense,
     COALESCE(SUM(CASE WHEN cm."type" = 'POCKET_LOAN' THEN cm."amount" ELSE 0 END), 0)::DECIMAL(14,2) AS total_pocket_loan
   FROM "Period" p
-  LEFT JOIN "CashMovement" cm ON cm."periodId" = p."id"
+  LEFT JOIN "CashMovement" cm
+    ON cm."periodId" = p."id"
+   AND cm."deletedAt" IS NULL
   WHERE p."status" = 'CLOSED'
     AND (
       p."totalIncome" IS NULL

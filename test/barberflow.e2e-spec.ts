@@ -266,4 +266,236 @@ describe('BarberFlow API — Real PostgreSQL E2E', () => {
     expect([403, 404]).toContain(movementsRes.status);
     expect(Array.isArray(movementsRes.body)).toBe(false);
   });
+
+  it('6. PATCH /movements/:id in OPEN period updates amount and closed snapshot reflects the new value', async () => {
+    const { accessToken } = await registerAndLogin({
+      name: 'Barbero Edit',
+      email: 'edit@barberflow.test',
+      password: 'Password123!',
+    });
+
+    const createRes = await request(app.getHttpServer())
+      .post('/movements')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        type: 'INCOME',
+        amount: 10,
+        effectiveDate: '2026-12-18',
+        description: 'Corte inicial',
+      })
+      .expect(201);
+
+    const movementId = createRes.body.id as string;
+    const periodId = createRes.body.periodId as string;
+
+    // Body vacío debe ser rechazado con 400
+    await request(app.getHttpServer())
+      .patch(`/movements/${movementId}`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({})
+      .expect(400);
+
+    // Editar monto y descripción
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/movements/${movementId}`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        amount: 25.01,
+        description: 'Corte corregido',
+      })
+      .expect(200);
+
+    expect(patchRes.body.amount).toBe(25.01);
+    expect(patchRes.body.description).toBe('Corte corregido');
+
+    // Cerrar periodo y comprobar snapshot reflejando 25.01 -> 12.51 / 12.50
+    const closeRes = await request(app.getHttpServer())
+      .post(`/periods/${periodId}/close`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(201);
+
+    expect(closeRes.body.totalIncome).toBe(25.01);
+    expect(closeRes.body.workerShare).toBe(12.51);
+    expect(closeRes.body.ownerShare).toBe(12.5);
+
+    const dbPeriod = await prisma.period.findUnique({ where: { id: periodId } });
+    expect(dbPeriod?.totalIncome?.toNumber()).toBe(25.01);
+    expect(dbPeriod?.workerShare?.toNumber()).toBe(12.51);
+    expect(dbPeriod?.ownerShare?.toNumber()).toBe(12.5);
+  });
+
+  it('7. DELETE /movements/:id soft-deletes in PostgreSQL, hides from GETs, and excludes from closed snapshot', async () => {
+    const { accessToken } = await registerAndLogin({
+      name: 'Barbero Delete',
+      email: 'delete@barberflow.test',
+      password: 'Password123!',
+    });
+
+    const movKeep = await request(app.getHttpServer())
+      .post('/movements')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        type: 'INCOME',
+        amount: 20,
+        effectiveDate: '2026-12-18',
+        description: 'Corte válido',
+      })
+      .expect(201);
+
+    const movDelete = await request(app.getHttpServer())
+      .post('/movements')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        type: 'INCOME',
+        amount: 99,
+        effectiveDate: '2026-12-18',
+        description: 'Corte duplicado a borrar',
+      })
+      .expect(201);
+
+    const periodId = movKeep.body.periodId as string;
+    const deletedId = movDelete.body.id as string;
+
+    const deleteRes = await request(app.getHttpServer())
+      .delete(`/movements/${deletedId}`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+
+    expect(deleteRes.body.deleted).toBe(true);
+    expect(deleteRes.body.deletedAt).toBeTruthy();
+
+    // La fila sigue existiendo en PostgreSQL con deletedAt != null (auditoría)
+    const dbDeleted = await prisma.cashMovement.findUnique({
+      where: { id: deletedId },
+    });
+    expect(dbDeleted).not.toBeNull();
+    expect(dbDeleted?.deletedAt).toBeInstanceOf(Date);
+
+    // Desaparece de GET /movements/period/:id y GET /periods/:id
+    const periodMovsRes = await request(app.getHttpServer())
+      .get(`/movements/period/${periodId}`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+    expect(periodMovsRes.body).toHaveLength(1);
+    expect(periodMovsRes.body[0].id).toBe(movKeep.body.id);
+
+    const periodDetailRes = await request(app.getHttpServer())
+      .get(`/periods/${periodId}`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+    expect(periodDetailRes.body.cashMovements).toHaveLength(1);
+    expect(periodDetailRes.body.totalIncome).toBe(20);
+
+    // Al cerrar periodo, el movimiento borrado NO se suma en el snapshot
+    const closeRes = await request(app.getHttpServer())
+      .post(`/periods/${periodId}/close`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(201);
+    expect(closeRes.body.totalIncome).toBe(20);
+    expect(closeRes.body.workerShare).toBe(10);
+    expect(closeRes.body.ownerShare).toBe(10);
+  });
+
+  it('8. PATCH and DELETE on a movement in a CLOSED period return 400 Bad Request without altering DB or snapshot', async () => {
+    const { accessToken } = await registerAndLogin({
+      name: 'Barbero Closed',
+      email: 'closed@barberflow.test',
+      password: 'Password123!',
+    });
+
+    const movRes = await request(app.getHttpServer())
+      .post('/movements')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        type: 'INCOME',
+        amount: 40,
+        effectiveDate: '2026-12-18',
+        description: 'Corte cerrado',
+      })
+      .expect(201);
+
+    const movementId = movRes.body.id as string;
+    const periodId = movRes.body.periodId as string;
+
+    await request(app.getHttpServer())
+      .post(`/periods/${periodId}/close`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch(`/movements/${movementId}`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ amount: 999 })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .delete(`/movements/${movementId}`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(400);
+
+    // Verificar inmutabilidad en BD
+    const dbMov = await prisma.cashMovement.findUnique({ where: { id: movementId } });
+    expect(dbMov?.amount.toNumber()).toBe(40);
+    expect(dbMov?.deletedAt).toBeNull();
+
+    const dbPeriod = await prisma.period.findUnique({ where: { id: periodId } });
+    expect(dbPeriod?.totalIncome?.toNumber()).toBe(40);
+  });
+
+  it('9. PATCH and DELETE from another user (IDOR) or on an already soft-deleted movement return 404 Not Found', async () => {
+    const userA = await registerAndLogin({
+      name: 'Owner A',
+      email: 'ownera@barberflow.test',
+      password: 'Password123!',
+    });
+
+    const userB = await registerAndLogin({
+      name: 'Intruder B',
+      email: 'intruderb@barberflow.test',
+      password: 'Password123!',
+    });
+
+    const movRes = await request(app.getHttpServer())
+      .post('/movements')
+      .set('Authorization', `Bearer ${userA.accessToken}`)
+      .send({
+        type: 'INCOME',
+        amount: 30,
+        effectiveDate: '2026-12-18',
+        description: 'Movimiento privado',
+      })
+      .expect(201);
+
+    const movementId = movRes.body.id as string;
+
+    // IDOR desde Usuario B -> 404
+    await request(app.getHttpServer())
+      .patch(`/movements/${movementId}`)
+      .set('Authorization', `Bearer ${userB.accessToken}`)
+      .send({ amount: 1 })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .delete(`/movements/${movementId}`)
+      .set('Authorization', `Bearer ${userB.accessToken}`)
+      .expect(404);
+
+    // Usuario A borra el movimiento
+    await request(app.getHttpServer())
+      .delete(`/movements/${movementId}`)
+      .set('Authorization', `Bearer ${userA.accessToken}`)
+      .expect(200);
+
+    // PATCH y DELETE sobre un movimiento ya borrado -> 404
+    await request(app.getHttpServer())
+      .patch(`/movements/${movementId}`)
+      .set('Authorization', `Bearer ${userA.accessToken}`)
+      .send({ amount: 50 })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .delete(`/movements/${movementId}`)
+      .set('Authorization', `Bearer ${userA.accessToken}`)
+      .expect(404);
+  });
 });

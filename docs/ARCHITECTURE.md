@@ -13,6 +13,7 @@ Documento transversal de arquitectura, stack tecnológico, modelo de datos, regl
 | ORM / BD | Prisma + `@prisma/adapter-pg` + `pg` + PostgreSQL | Prisma `^7.4.0` | Acceso a datos tipado con pool de conexiones |
 | Autenticación | `@nestjs/jwt`, `passport-jwt`, `bcrypt`, `google-auth-library` | JWT `^11.0.2` | JWT Bearer + hashing bcrypt + verificación Google ID Token |
 | Validación | `class-validator`, `class-transformer` | `^0.14.3` | Validación estricta de DTOs en `ValidationPipe` global |
+| Documentación API | `@nestjs/swagger` | `^11.0.0` | OpenAPI / Swagger UI en `/docs` (deshabilitado en `NODE_ENV=production`) |
 | Fechas / TZ | `date-fns`, `date-fns-tz` | `^4.1.0` / `^3.2.0` | Normalización de fechas en `America/Guayaquil` |
 | Testing | Jest, `ts-jest`, `supertest` | Jest `^30.0.0` | Pruebas unitarias y E2E |
 
@@ -41,6 +42,7 @@ flowchart LR
   - `forbidNonWhitelisted: true` (responde `400` si llegan propiedades extra).
   - `transform: true` + `enableImplicitConversion: true`.
 - **Graceful shutdown**: `app.enableShutdownHooks()` conectado a `PrismaService.onModuleDestroy()` (cierra `$disconnect()` y `pg.Pool.end()`).
+- **Swagger / OpenAPI**: habilitado en `/docs` con `BearerAuth` únicamente cuando `process.env.NODE_ENV !== 'production'`.
 - **Puerto**: `PORT ?? APP_PORT ?? 3001`.
 
 ---
@@ -89,6 +91,7 @@ erDiagram
         decimal amount "Decimal(10,2)"
         datetime effectiveDate "UTC normalizado desde BUSINESS_TIMEZONE"
         string description "nullable"
+        datetime deletedAt "nullable (soft delete auditable)"
         datetime createdAt
         datetime updatedAt
     }

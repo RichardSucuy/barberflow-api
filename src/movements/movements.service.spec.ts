@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { MovementType, Prisma } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -17,7 +17,9 @@ describe('MovementsService', () => {
     },
     cashMovement: {
       create: jest.fn(),
+      findFirst: jest.fn(),
       findMany: jest.fn(),
+      update: jest.fn(),
     },
   };
 
@@ -54,6 +56,7 @@ describe('MovementsService', () => {
         id: 'm1',
         ...data,
         amount: new Prisma.Decimal(15),
+        deletedAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       }),
@@ -88,6 +91,7 @@ describe('MovementsService', () => {
       amount: new Prisma.Decimal(20),
       effectiveDate: new Date('2026-02-14T05:00:00.000Z'),
       description: 'Corte',
+      deletedAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -112,5 +116,109 @@ describe('MovementsService', () => {
 
     const errors = await validate(dto);
     expect(errors.some((e) => e.property === 'amount')).toBe(true);
+  });
+
+  it('should reject PATCH update when body is empty', async () => {
+    await expect(service.update('u1', 'm1', {})).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(prismaMock.cashMovement.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('should throw NotFoundException on PATCH when movement does not exist, belongs to another user (IDOR), or is soft-deleted', async () => {
+    prismaMock.cashMovement.findFirst.mockResolvedValue(null);
+
+    await expect(service.update('u2', 'm1', { amount: 25 })).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(prismaMock.cashMovement.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'm1', userId: 'u2', deletedAt: null },
+      }),
+    );
+  });
+
+  it('should throw BadRequestException on PATCH when movement belongs to a CLOSED period', async () => {
+    prismaMock.cashMovement.findFirst.mockResolvedValue({
+      id: 'm1',
+      userId: 'u1',
+      period: { status: 'CLOSED' },
+    });
+
+    await expect(service.update('u1', 'm1', { amount: 25 })).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(prismaMock.cashMovement.update).not.toHaveBeenCalled();
+  });
+
+  it('should update movement in OPEN period and serialize response', async () => {
+    prismaMock.cashMovement.findFirst.mockResolvedValue({
+      id: 'm1',
+      userId: 'u1',
+      period: { status: 'OPEN' },
+    });
+    prismaMock.cashMovement.update.mockResolvedValue({
+      id: 'm1',
+      userId: 'u1',
+      periodId: 'p1',
+      type: MovementType.INCOME,
+      amount: new Prisma.Decimal('30.50'),
+      effectiveDate: new Date('2026-02-14T05:00:00.000Z'),
+      description: 'Editado',
+      deletedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const result = await service.update('u1', 'm1', {
+      amount: 30.5,
+      description: 'Editado',
+    });
+
+    expect(result.amount).toBe(30.5);
+    expect(result.description).toBe('Editado');
+  });
+
+  it('should soft-delete movement in OPEN period by setting deletedAt', async () => {
+    prismaMock.cashMovement.findFirst.mockResolvedValue({
+      id: 'm1',
+      userId: 'u1',
+      period: { status: 'OPEN' },
+    });
+    prismaMock.cashMovement.update.mockImplementation(({ data }) =>
+      Promise.resolve({
+        id: 'm1',
+        deletedAt: data.deletedAt,
+      }),
+    );
+
+    const result = await service.remove('u1', 'm1');
+
+    expect(result.id).toBe('m1');
+    expect(result.deleted).toBe(true);
+    expect(typeof result.deletedAt).toBe('string');
+    expect(prismaMock.cashMovement.update).toHaveBeenCalledWith({
+      where: { id: 'm1' },
+      data: { deletedAt: expect.any(Date) },
+    });
+  });
+
+  it('should throw BadRequestException on DELETE when movement belongs to a CLOSED period', async () => {
+    prismaMock.cashMovement.findFirst.mockResolvedValue({
+      id: 'm1',
+      userId: 'u1',
+      period: { status: 'CLOSED' },
+    });
+
+    await expect(service.remove('u1', 'm1')).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(prismaMock.cashMovement.update).not.toHaveBeenCalled();
+  });
+
+  it('should throw NotFoundException on DELETE when movement is not found or already deleted (IDOR)', async () => {
+    prismaMock.cashMovement.findFirst.mockResolvedValue(null);
+
+    await expect(service.remove('u2', 'm1')).rejects.toThrow(NotFoundException);
   });
 });

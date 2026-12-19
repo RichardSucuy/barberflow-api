@@ -44,6 +44,8 @@ Todas las rutas requieren `Authorization: Bearer <token>`.
 - **Lectura optimizada con snapshots (`findClosedByUser` y `findById`)**:
   - `findClosedByUser` lee directamente las 9 columnas snapshot de `Period` sin consultar `CashMovement`; solo si algún periodo histórico tiene `totalIncome === null` realiza una consulta en lote (*fallback* en vivo).
   - `findById` devuelve el resumen desde el snapshot si `status === 'CLOSED'` y tiene snapshot completo, manteniendo la lista serializada de `cashMovements` (`amount: number`, `effectiveDate: string`).
+- **Exclusión estricta de movimientos borrados (`deletedAt: null`)**:
+  - `closePeriod`, `findById`, el fallback de `findClosedByUser` y `calculatePeriodSummaryDecimals` excluyen estrictamente cualquier movimiento con `deletedAt !== null` para evitar fugas contables.
 - **Resiliencia ante concurrencia (`P2002`)**:
   - `getOrCreateOpenPeriod` captura el error Prisma `P2002` del índice único parcial `"Period_userId_open_key"` y re-consulta el periodo `OPEN` existente en lugar de devolver HTTP 500.
 
@@ -52,9 +54,10 @@ Todas las rutas requieren `Authorization: Bearer <token>`.
 - **Módulos**: `PrismaModule`, `JwtAuthGuard` (`src/auth/guard/jwt-auth.guard.ts`).
 
 ## 6. Riesgos Conocidos / Deuda Técnica
-- **Despliegue coordinado**: aplicar la migración `20261218223000_add_indexes_and_period_snapshots` y el backfill `prisma/scripts/02_backfill_closed_period_snapshots.sql` antes o junto con el despliegue de esta versión del servicio.
+- **Despliegue coordinado**: aplicar las migraciones `20261218223000_add_indexes_and_period_snapshots` y `20261219001000_add_cash_movement_soft_delete` junto con el backfill `prisma/scripts/02_backfill_closed_period_snapshots.sql` en producción.
 
 ## 7. Historial de Cambios Relevantes
 - `2026-12-18`: Corregido IDOR en `GET /periods/:periodId`, unificado cálculo con `Prisma.Decimal` en `findClosedByUser`, serialización de `cashMovements` en `findById`, validación de paginación con DTO y `ForbiddenException` en ownership de `closePeriod`.
 - `2026-12-18`: Preparado esquema y migración aditiva Fase 2 con columnas nullable de snapshot financiero e índices en `Period`.
 - `2026-12-18`: Fase 3 — redondeo exacto 50/50 (`ROUND_HALF_UP` + `ownerShare = totalIncome - workerShare`), persistencia atómica de snapshots en `closePeriod`, lectura directa de snapshots en `findClosedByUser`/`findById` con fallback, y resiliencia `P2002` en `getOrCreateOpenPeriod`.
+- `2026-12-19`: Fase 4 — filtro estricto `deletedAt: null` en `closePeriod`, `findById`, fallback de `findClosedByUser` y `calculatePeriodSummaryDecimals`, más anotaciones Swagger/OpenAPI.
