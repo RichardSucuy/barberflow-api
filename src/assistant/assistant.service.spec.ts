@@ -115,7 +115,7 @@ describe('AssistantService', () => {
   it('should create PENDING AssistantProposal on propose_movements without inserting CashMovement', async () => {
     aiProviderMock.interpretText.mockResolvedValue({
       operation: 'propose_movements',
-      message: 'Propongo registrar 1 corte.',
+      message: 'Ya registré tu corte en caja.',
       movements: [
         {
           type: 'INCOME',
@@ -140,14 +140,17 @@ describe('AssistantService', () => {
       expect(result.proposalId).toBe('prop-1');
       expect(result.movements).toHaveLength(1);
       expect(result.movements[0].type).toBe(MovementType.INCOME);
+      expect(result.message).toBe(
+        'Propuesta lista (1 movimiento(s)). Revisa y confirma para guardarlos en caja.',
+      );
     }
     expect(prismaMock.cashMovement.create).not.toHaveBeenCalled();
   });
 
-  it('should return server-computed summary from PeriodsService when operation is summary', async () => {
+  it('should return server-computed summary and deterministic formatted message when operation is summary', async () => {
     aiProviderMock.interpretText.mockResolvedValue({
       operation: 'summary',
-      message: 'Aquí tienes el resumen actual.',
+      message: 'Mensaje alucinado por el LLM.',
     });
     periodsServiceMock.getOrCreateOpenPeriod.mockResolvedValue({ id: 'p-open' });
     periodsServiceMock.findById.mockResolvedValue({
@@ -169,7 +172,24 @@ describe('AssistantService', () => {
     if (result.operation === 'summary') {
       expect(result.summary.totalIncome).toBe(50);
       expect(result.summary.netPayment).toBe(15);
+      expect(result.message).toBe(
+        'Resumen de caja actual: Ingresos $50.00, Gastos del local $5.00, Efectivo en caja $35.00, Pago neto $15.00.',
+      );
     }
+  });
+
+  it('should preserve AI provider message when operation is question', async () => {
+    aiProviderMock.interpretText.mockResolvedValue({
+      operation: 'question',
+      message: '¿Qué monto cobraste por el corte?',
+    });
+
+    const result = await service.interpret('u1', { text: 'Hice un corte' });
+
+    expect(result).toEqual({
+      operation: 'question',
+      message: '¿Qué monto cobraste por el corte?',
+    });
   });
 
   it('should propagate 429 when quota is exceeded without calling AI provider', async () => {

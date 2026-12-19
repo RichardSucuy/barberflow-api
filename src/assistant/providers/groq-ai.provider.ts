@@ -185,6 +185,7 @@ export class GroqAiProvider implements AiProvider {
       'Eres el asistente de interpretación estructurada de BarberFlow (barbería).',
       `La fecha actual de negocio (America/Guayaquil) es ${todayIso}.`,
       'Nunca calcules totales, porcentajes ni cierres de caja; solo clasifica la intención del usuario en una de 3 operaciones:',
+      'NUNCA afirmes que un movimiento ya fue guardado, registrado o aplicado en caja; en propose_movements solo propones movimientos pendientes de confirmación del usuario.',
       '1) propose_movements: cuando el usuario quiere registrar de 1 a 10 ingresos (INCOME) o gastos (EXPENSE). Si falta el monto usa null; si no menciona fecha usa null; description debe ser breve.',
       '2) summary: cuando pregunta cómo va la caja, cuánto lleva ganado o pide un resumen del periodo abierto.',
       '3) question: cuando faltan datos críticos, la solicitud es ambigua o pide acciones fuera de alcance v1 (editar, borrar, cerrar periodo, reportes históricos).',

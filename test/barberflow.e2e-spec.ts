@@ -615,6 +615,9 @@ describe('BarberFlow API — Real PostgreSQL E2E', () => {
     expect(proposeRes.body.operation).toBe('propose_movements');
     expect(proposeRes.body.proposalId).toBeTruthy();
     expect(proposeRes.body.movements).toHaveLength(2);
+    expect(proposeRes.body.message).toBe(
+      'Propuesta lista (2 movimiento(s)). Revisa y confirma para guardarlos en caja.',
+    );
 
     const dbProposal = await prisma.assistantProposal.findUnique({
       where: { id: proposeRes.body.proposalId },
@@ -644,6 +647,9 @@ describe('BarberFlow API — Real PostgreSQL E2E', () => {
     expect(summaryRes.body.summary.totalIncome).toBe(30);
     expect(summaryRes.body.summary.workerShare).toBe(15);
     expect(summaryRes.body.summary.ownerShare).toBe(15);
+    expect(summaryRes.body.message).toBe(
+      'Resumen de caja actual: Ingresos $30.00, Gastos del local $0.00, Efectivo en caja $30.00, Pago neto $15.00.',
+    );
   });
 
   it('14. POST /assistant/proposals/:id/confirm inserts user-edited movements and is idempotent on repeat calls', async () => {

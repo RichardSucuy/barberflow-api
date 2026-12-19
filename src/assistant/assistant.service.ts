@@ -162,10 +162,12 @@ export class AssistantService {
       const openPeriod = await this.periodsService.getOrCreateOpenPeriod(userId);
       const detail = await this.periodsService.findById(userId, openPeriod.id);
 
+      const serverMessage = `Resumen de caja actual: Ingresos $${detail.totalIncome.toFixed(2)}, Gastos del local $${detail.totalLocalExpense.toFixed(2)}, Efectivo en caja $${detail.cashInBox.toFixed(2)}, Pago neto $${detail.netPayment.toFixed(2)}.`;
+
       return {
         operation: 'summary' as const,
         periodId: detail.id,
-        message: intent.message,
+        message: serverMessage,
         summary: {
           totalIncome: detail.totalIncome,
           totalAdvance: detail.totalAdvance,
@@ -190,10 +192,11 @@ export class AssistantService {
         }),
       );
 
+      const serverMessage = `Propuesta lista (${normalizedMovements.length} movimiento(s)). Revisa y confirma para guardarlos en caja.`;
       const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MS);
       const payload: StoredProposalPayload = {
         movements: normalizedMovements,
-        message: intent.message,
+        message: serverMessage,
       };
 
       const proposal = await this.prisma.assistantProposal.create({
@@ -210,7 +213,7 @@ export class AssistantService {
         proposalId: proposal.id,
         expiresAt: proposal.expiresAt.toISOString(),
         movements: normalizedMovements,
-        message: intent.message,
+        message: serverMessage,
       };
     }
 

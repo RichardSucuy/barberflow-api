@@ -32,6 +32,10 @@ Todas las rutas requieren `Authorization: Bearer <token>`.
 | `POST` | `/assistant/proposals/:id/cancel` | Param `id` | `{ proposalId, status: 'CANCELLED' }` | `400` (ya `DONE`), `401`, `404` |
 
 ## 4. Reglas de Negocio y Seguridad
+- **Mensajes deterministas en servidor (`interpret`)**:
+  - `propose_movements`: sobrescribe `message` en el servidor indicando que la propuesta está pendiente de confirmación (nunca afirma que ya fueron registrados).
+  - `summary`: construye `message` en el servidor con los montos reales (`totalIncome`, `totalLocalExpense`, `cashInBox`, `netPayment`) formateados a 2 decimales.
+  - `question`: conserva el `message` devuelto por `AiProvider`.
 - **Separación estricta IA vs. Contabilidad**:
   - `POST /assistant/interpret` **nunca** escribe en `CashMovement` y el LLM **nunca** calcula totales; `summary` consulta `PeriodsService` en el servidor.
   - `propose_movements` persiste `AssistantProposal` en estado `PENDING` con `expiresAt = now + 10 min` y mapea `EXPENSE` → `MovementType.LOCAL_EXPENSE`.
