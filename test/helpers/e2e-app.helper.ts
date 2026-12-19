@@ -4,6 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { buildCorsOptions } from '../../src/config/cors.config';
 import { assertSafeTestDatabaseUrl } from '../e2e-env.setup';
 
 export async function createE2eApp(): Promise<{
@@ -21,7 +22,9 @@ export async function createE2eApp(): Promise<{
 
   const app = moduleFixture.createNestApplication<INestApplication<App>>();
 
-  // Mismo ValidationPipe que src/main.ts
+  // Misma configuración CORS y ValidationPipe que src/main.ts
+  app.enableCors(buildCorsOptions(process.env.FRONTEND_URL));
+
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
