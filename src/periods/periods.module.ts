@@ -5,5 +5,6 @@ import { PeriodsController } from './periods.controller';
 @Module({
   controllers: [PeriodsController],
   providers: [PeriodsService],
+  exports: [PeriodsService],
 })
 export class PeriodsModule {}

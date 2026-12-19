@@ -31,8 +31,9 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  cashMovements CashMovement[]
-  periods       Period[]
+  cashMovements      CashMovement[]
+  periods            Period[]
+  assistantProposals AssistantProposal[]
 }
 
 enum PeriodStatus {
@@ -92,4 +93,33 @@ enum MovementType {
   ADVANCE // adelanto personal
   LOCAL_EXPENSE // gasto del local
   POCKET_LOAN // dinero del bolsillo
+}
+
+enum AssistantProposalStatus {
+  PENDING
+  DONE
+  CANCELLED
+}
+
+model AssistantProposal {
+  id                String                  @id @default(uuid())
+  userId            String
+  status            AssistantProposalStatus @default(PENDING)
+  payload           Json
+  resultMovementIds Json?
+  expiresAt         DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, status, expiresAt])
+}
+
+model AssistantQuota {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+  updatedAt DateTime @updatedAt
 }

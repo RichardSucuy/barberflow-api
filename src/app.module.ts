@@ -6,6 +6,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { MovementsModule } from './movements/movements.module';
 import { PeriodsModule } from './periods/periods.module';
+import { AssistantModule } from './assistant/assistant.module';
 
 @Module({
   imports: [
@@ -16,7 +17,8 @@ import { PeriodsModule } from './periods/periods.module';
     PrismaModule, 
     AuthModule, 
     MovementsModule, 
-    PeriodsModule
+    PeriodsModule,
+    AssistantModule
   ],
   controllers: [AppController],
   providers: [AppService],
