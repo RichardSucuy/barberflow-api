@@ -20,8 +20,8 @@ export class MovementsController {
   }
 
   @Get('period/:periodId')
-  findByPeriod(@Param('periodId') periodId: string) {
-    return this.movementsService.findByPeriod(periodId);
+  findByPeriod(@Req() req, @Param('periodId') periodId: string) {
+    return this.movementsService.findByPeriod(req.user.userId, periodId);
   }
 
 

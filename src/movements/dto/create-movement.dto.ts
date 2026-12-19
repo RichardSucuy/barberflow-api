@@ -1,4 +1,4 @@
-import { IsEnum, IsNumber, IsDateString, IsOptional, IsString, Min, IsISO8601 } from 'class-validator';
+import { IsEnum, IsNumber, IsOptional, IsString, Min, IsISO8601 } from 'class-validator';
 import { MovementType } from '@prisma/client';
 
 export class CreateMovementDto {

@@ -8,7 +8,7 @@ import { comparePassword } from './utils/compare-password.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthProvider } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
-import { OAuth2Client } from 'google-auth-library';
+import { OAuth2Client, TokenPayload } from 'google-auth-library';
 
 @Injectable()
 export class AuthService {
@@ -88,14 +88,19 @@ export class AuthService {
   
 
   async googleAuth(dto: GoogleAuthDto) {
-    const ticket = await this.googleClient.verifyIdToken({
-      idToken: dto.idToken,
-      audience: this.config.get('GOOGLE_CLIENT_ID'),
-    });
-    const payload = ticket.getPayload();
-    
-    if (!payload || !payload.email) {
+    let payload: TokenPayload | undefined;
+    try {
+      const ticket = await this.googleClient.verifyIdToken({
+        idToken: dto.idToken,
+        audience: this.config.get('GOOGLE_CLIENT_ID'),
+      });
+      payload = ticket.getPayload();
+    } catch {
       throw new UnauthorizedException('Token de Google inválido');
+    }
+
+    if (!payload || !payload.email || payload.email_verified !== true) {
+      throw new UnauthorizedException('Token de Google inválido o correo no verificado');
     }
 
     let user = await this.prisma.user.findUnique({
@@ -111,11 +116,17 @@ export class AuthService {
           providerId: payload.sub,
         },
       });
+    } else if (!user.providerId && payload.sub) {
+      user = await this.prisma.user.update({
+        where: { id: user.id },
+        data: { providerId: payload.sub },
+      });
     }
+
     const jwtPayload = {
       sub: user.id,
       email: user.email,
-      name: user.name, // 👈 También aquí
+      name: user.name,
     };
     const accessToken = await this.jwtService.signAsync(jwtPayload);
     return { accessToken, user: { id: user.id, email: user.email, name: user.name } };

@@ -1,10 +1,58 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { Prisma } from '@prisma/client';
+import { MovementType, Prisma } from '@prisma/client';
+
+interface MovementAmountEntry {
+  type: MovementType;
+  amount: Prisma.Decimal;
+}
 
 @Injectable()
 export class PeriodsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  private calculatePeriodSummary(movements: MovementAmountEntry[]) {
+    const zero = new Prisma.Decimal(0);
+
+    const totalIncome = movements
+      .filter((m) => m.type === 'INCOME')
+      .reduce((sum, m) => sum.add(m.amount), zero);
+
+    const totalAdvance = movements
+      .filter((m) => m.type === 'ADVANCE')
+      .reduce((sum, m) => sum.add(m.amount), zero);
+
+    const totalLocalExpense = movements
+      .filter((m) => m.type === 'LOCAL_EXPENSE')
+      .reduce((sum, m) => sum.add(m.amount), zero);
+
+    const totalPocketLoan = movements
+      .filter((m) => m.type === 'POCKET_LOAN')
+      .reduce((sum, m) => sum.add(m.amount), zero);
+
+    const workerShare = totalIncome.div(2);
+    const ownerShare = totalIncome.div(2);
+    const netPayment = workerShare.sub(totalAdvance).add(totalPocketLoan);
+    const cashInBox = totalIncome.sub(totalAdvance).sub(totalLocalExpense);
+    const ownerTakesFromCash = cashInBox.sub(netPayment);
+
+    return {
+      totalIncome: totalIncome.toNumber(),
+      totalAdvance: totalAdvance.toNumber(),
+      totalLocalExpense: totalLocalExpense.toNumber(),
+      totalPocketLoan: totalPocketLoan.toNumber(),
+      workerShare: workerShare.toNumber(),
+      ownerShare: ownerShare.toNumber(),
+      netPayment: netPayment.toNumber(),
+      cashInBox: cashInBox.toNumber(),
+      ownerTakesFromCash: ownerTakesFromCash.toNumber(),
+    };
+  }
 
   async getOrCreateOpenPeriod(userId: string) {
     let period = await this.prisma.period.findFirst({
@@ -23,12 +71,11 @@ export class PeriodsService {
     return period;
   }
 
-  // ✨ NUEVO: Método para traer periodos cerrados con estadísticas
-  // ✨ ACTUALIZADO: Método con paginación real
   async findClosedByUser(userId: string, page: number = 1, limit: number = 10) {
-    const skip = (page - 1) * limit;
+    const safePage = Math.max(1, page);
+    const safeLimit = Math.min(100, Math.max(1, limit));
+    const skip = (safePage - 1) * safeLimit;
 
-    // Ejecutamos ambas promesas en paralelo para ser más rápidos
     const [periods, total] = await Promise.all([
       this.prisma.period.findMany({
         where: {
@@ -36,8 +83,8 @@ export class PeriodsService {
           status: 'CLOSED',
         },
         orderBy: { closedAt: 'desc' },
-        skip, // 👈 Saltamos los registros de páginas anteriores
-        take: limit, // 👈 Solo traemos los que necesitamos
+        skip,
+        take: safeLimit,
         include: {
           cashMovements: {
             select: {
@@ -52,36 +99,17 @@ export class PeriodsService {
       }),
     ]);
 
-    // Mapeamos los datos (Tu lógica de cálculo se mantiene igual)
-    const data = periods.map(period => {
-      const movements = period.cashMovements;
-      // ... (aquí va toda tu lógica de reduce que ya tienes)
-      const totalIncome = movements
-        .filter(m => m.type === 'INCOME')
-        .reduce((sum, m) => sum + Number(m.amount), 0);
-      
-      // Simplificando para el ejemplo, pero usa tus reducers originales aquí:
-      const totalAdvance = movements.filter(m => m.type === 'ADVANCE').reduce((sum, m) => sum + Number(m.amount), 0);
-      const totalLocalExpense = movements.filter(m => m.type === 'LOCAL_EXPENSE').reduce((sum, m) => sum + Number(m.amount), 0);
-      const totalPocketLoan = movements.filter(m => m.type === 'POCKET_LOAN').reduce((sum, m) => sum + Number(m.amount), 0);
-      const workerShare = totalIncome / 2;
-      const netPayment = workerShare - totalAdvance + totalPocketLoan;
+    const data = periods.map((period) => ({
+      id: period.id,
+      closedAt: period.closedAt,
+      ...this.calculatePeriodSummary(period.cashMovements),
+    }));
 
-      return {
-        id: period.id,
-        closedAt: period.closedAt,
-        totalIncome,
-        workerShare,
-        ownerShare: totalIncome / 2,
-        netPayment,
-        // ... agrega los campos restantes que ya tenías
-      };
-    });
-
-    // Devolvemos un objeto con la data y el total
     return {
       data,
       total,
+      page: safePage,
+      limit: safeLimit,
     };
   }
 
@@ -96,37 +124,14 @@ export class PeriodsService {
     }
 
     if (period.userId !== userId) {
-      throw new BadRequestException('No autorizado');
+      throw new ForbiddenException('No autorizado');
     }
 
     if (period.status === 'CLOSED') {
       throw new BadRequestException('El periodo ya está cerrado');
     }
 
-    const movements = period.cashMovements;
-
-    const totalIncome = movements
-      .filter(m => m.type === 'INCOME')
-      .reduce((sum, m) => sum.add(m.amount), new Prisma.Decimal(0));
-
-    const totalAdvance = movements
-      .filter(m => m.type === 'ADVANCE')
-      .reduce((sum, m) => sum.add(m.amount), new Prisma.Decimal(0));
-
-    const totalLocalExpense = movements
-      .filter(m => m.type === 'LOCAL_EXPENSE')
-      .reduce((sum, m) => sum.add(m.amount), new Prisma.Decimal(0));
-
-    const totalPocketLoan = movements
-      .filter(m => m.type === 'POCKET_LOAN')
-      .reduce((sum, m) => sum.add(m.amount), new Prisma.Decimal(0));
-
-    const workerShare = totalIncome.div(2);
-    const ownerShare = totalIncome.div(2);
-    const netPayment = workerShare.sub(totalAdvance).add(totalPocketLoan);
-
-    const cashInBox = totalIncome.sub(totalAdvance).sub(totalLocalExpense);
-    const ownerTakesFromCash = cashInBox.sub(netPayment);
+    const summary = this.calculatePeriodSummary(period.cashMovements);
 
     await this.prisma.period.update({
       where: { id: periodId },
@@ -138,15 +143,7 @@ export class PeriodsService {
 
     return {
       periodId,
-      totalIncome: totalIncome.toNumber(),
-      totalAdvance: totalAdvance.toNumber(),
-      totalLocalExpense: totalLocalExpense.toNumber(),
-      totalPocketLoan: totalPocketLoan.toNumber(),
-      workerShare: workerShare.toNumber(),
-      ownerShare: ownerShare.toNumber(),
-      netPayment: netPayment.toNumber(),
-      cashInBox: cashInBox.toNumber(),
-      ownerTakesFromCash: ownerTakesFromCash.toNumber(),
+      ...summary,
     };
   }
 
@@ -157,47 +154,33 @@ export class PeriodsService {
     });
   }
 
-  async findById(periodId: string) {
-    const period = await this.prisma.period.findUnique({
-      where: { id: periodId },
-      include: { cashMovements: true },
+  async findById(userId: string, periodId: string) {
+    const period = await this.prisma.period.findFirst({
+      where: {
+        id: periodId,
+        userId,
+      },
+      include: {
+        cashMovements: {
+          orderBy: { effectiveDate: 'asc' },
+        },
+      },
     });
 
-    if (!period) return null;
+    if (!period) {
+      throw new NotFoundException('Periodo no encontrado');
+    }
 
-    const movements = period.cashMovements;
+    const summary = this.calculatePeriodSummary(period.cashMovements);
 
-    // Realizamos los mismos cálculos que en closePeriod
-    const totalIncome = movements
-      .filter(m => m.type === 'INCOME')
-      .reduce((sum, m) => sum.add(m.amount), new Prisma.Decimal(0));
-
-    const totalAdvance = movements
-      .filter(m => m.type === 'ADVANCE')
-      .reduce((sum, m) => sum.add(m.amount), new Prisma.Decimal(0));
-
-    const totalLocalExpense = movements
-      .filter(m => m.type === 'LOCAL_EXPENSE')
-      .reduce((sum, m) => sum.add(m.amount), new Prisma.Decimal(0));
-
-    const totalPocketLoan = movements
-      .filter(m => m.type === 'POCKET_LOAN')
-      .reduce((sum, m) => sum.add(m.amount), new Prisma.Decimal(0));
-
-    const workerShare = totalIncome.div(2);
-    const ownerShare = totalIncome.div(2);
-    const netPayment = workerShare.sub(totalAdvance).add(totalPocketLoan);
-
-    // Devolvemos el periodo combinado con los cálculos
     return {
       ...period,
-      totalIncome: totalIncome.toNumber(),
-      totalAdvance: totalAdvance.toNumber(),
-      totalLocalExpense: totalLocalExpense.toNumber(),
-      totalPocketLoan: totalPocketLoan.toNumber(),
-      workerShare: workerShare.toNumber(),
-      ownerShare: ownerShare.toNumber(),
-      netPayment: netPayment.toNumber(),
+      cashMovements: period.cashMovements.map((movement) => ({
+        ...movement,
+        amount: movement.amount.toNumber(),
+        effectiveDate: movement.effectiveDate.toISOString(),
+      })),
+      ...summary,
     };
   }
 }

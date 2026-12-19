@@ -5,14 +5,18 @@ import { ValidationPipe } from '@nestjs/common';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // Leer la URL permitida desde las variables de entorno
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  // Leer uno o varios orígenes permitidos (separados por coma) desde las variables de entorno
+  const rawFrontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  const allowedOrigins = rawFrontendUrl
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 
   // 1. Habilitar CORS ANTES de los pipes y el listen
   app.enableCors({
-    origin: frontendUrl, // El puerto de tu Next.js
-    credentials: true, // Permitir envío de cookies si lo necesitas // ¡IMPORTANTE para cookies!
-    methods: 'GET,POST,PUT,DELETE',
+    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
+    credentials: true,
+    methods: 'GET,POST,PUT,PATCH,DELETE',
     allowedHeaders: [
       'Content-Type',
       'Authorization',

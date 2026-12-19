@@ -1,9 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateMovementDto } from './dto/create-movement.dto';
 import { Prisma, CashMovement } from '@prisma/client';
 import { fromZonedTime } from 'date-fns-tz';
 import { BUSINESS_TIMEZONE } from '../config/timezone.config';
+
+const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 @Injectable()
 export class MovementsService {
@@ -15,6 +17,18 @@ export class MovementsService {
       amount: movement.amount.toNumber(),
       effectiveDate: movement.effectiveDate.toISOString(),
     };
+  }
+
+  private normalizeEffectiveDate(rawDate: string): Date {
+    const normalized = DATE_ONLY_REGEX.test(rawDate)
+      ? fromZonedTime(`${rawDate}T00:00:00`, BUSINESS_TIMEZONE)
+      : new Date(rawDate);
+
+    if (Number.isNaN(normalized.getTime())) {
+      throw new BadRequestException('Fecha efectiva inválida');
+    }
+
+    return normalized;
   }
 
   async create(userId: string, dto: CreateMovementDto) {
@@ -31,9 +45,7 @@ export class MovementsService {
       });
     }
 
-    // ✅ Interpretar fecha en timezone de Ecuador
-    const dateInBusinessTz = `${dto.effectiveDate}T00:00:00`;
-    const utcDate = fromZonedTime(dateInBusinessTz, BUSINESS_TIMEZONE);
+    const utcDate = this.normalizeEffectiveDate(dto.effectiveDate);
 
     const movement = await this.prisma.cashMovement.create({
       data: {
@@ -41,7 +53,7 @@ export class MovementsService {
         periodId: openPeriod.id,
         type: dto.type,
         amount: new Prisma.Decimal(dto.amount),
-        effectiveDate: utcDate, // ✅ Fecha normalizada
+        effectiveDate: utcDate,
         description: dto.description,
       },
     });
@@ -49,8 +61,6 @@ export class MovementsService {
     return this.serializeMovement(movement);
   }
 
-
-  // ✨ NUEVO: Movimientos solo del periodo actual
   async findByCurrentPeriod(userId: string) {
     const openPeriod = await this.prisma.period.findFirst({
       where: {
@@ -64,13 +74,14 @@ export class MovementsService {
     }
 
     const movements = await this.prisma.cashMovement.findMany({
-      where: { 
+      where: {
         periodId: openPeriod.id,
+        userId,
       },
       orderBy: { effectiveDate: 'desc' },
     });
 
-    return movements.map(mov => this.serializeMovement(mov));
+    return movements.map((mov) => this.serializeMovement(mov));
   }
 
   async findByUser(userId: string) {
@@ -79,15 +90,30 @@ export class MovementsService {
       orderBy: { effectiveDate: 'desc' },
     });
 
-    return movements.map(mov => this.serializeMovement(mov));
+    return movements.map((mov) => this.serializeMovement(mov));
   }
 
-  async findByPeriod(periodId: string) {
+  async findByPeriod(userId: string, periodId: string) {
+    const period = await this.prisma.period.findFirst({
+      where: {
+        id: periodId,
+        userId,
+      },
+      select: { id: true },
+    });
+
+    if (!period) {
+      throw new NotFoundException('Periodo no encontrado');
+    }
+
     const movements = await this.prisma.cashMovement.findMany({
-      where: { periodId },
+      where: {
+        periodId,
+        userId,
+      },
       orderBy: { effectiveDate: 'asc' },
     });
 
-    return movements.map(mov => this.serializeMovement(mov));
+    return movements.map((mov) => this.serializeMovement(mov));
   }
 }
