@@ -34,13 +34,13 @@ flowchart LR
 ```
 
 ### Configuración Global (`src/main.ts` y `src/app.module.ts`)
-- **`ConfigModule.forRoot({ isGlobal: true })`**: carga variables de entorno para toda la aplicación.
+- **`ConfigModule.forRoot({ isGlobal: true, envFilePath: process.env.NODE_ENV === 'test' ? '.env.test' : '.env' })`**: carga variables de entorno para toda la aplicación y aísla `.env.test` en pruebas E2E.
 - **CORS**: habilitado antes de los pipes; admite uno o varios orígenes separados por coma en `FRONTEND_URL` (default `http://localhost:3000`) con `credentials: true`.
 - **ValidationPipe global**:
   - `whitelist: true` (elimina propiedades no declaradas en el DTO).
   - `forbidNonWhitelisted: true` (responde `400` si llegan propiedades extra).
   - `transform: true` + `enableImplicitConversion: true`.
-- **Graceful shutdown**: `app.enableShutdownHooks()` conectado a `PrismaService.onModuleDestroy()`.
+- **Graceful shutdown**: `app.enableShutdownHooks()` conectado a `PrismaService.onModuleDestroy()` (cierra `$disconnect()` y `pg.Pool.end()`).
 - **Puerto**: `PORT ?? APP_PORT ?? 3001`.
 
 ---

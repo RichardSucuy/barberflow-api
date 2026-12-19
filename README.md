@@ -28,7 +28,7 @@ npm run start:dev
 | `npm run build` | Ejecuta `prisma generate && nest build`. |
 | `npm run start:prod` | Ejecuta `prisma migrate deploy && node dist/src/main.js`. |
 | `npm test` | Ejecuta pruebas unitarias con Jest. |
-| `npm run test:e2e` | Ejecuta pruebas end-to-end. |
+| `npm run test:e2e` | Ejecuta pruebas E2E reales contra PostgreSQL local usando `.env.test` (con candado estricto: solo `localhost`/`127.0.0.1` y BD `*_test`). |
 | `npm run lint` | Ejecuta ESLint con auto-fix. |
 
 ---

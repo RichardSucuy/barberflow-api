@@ -17,7 +17,7 @@ Provee acceso tipado y con pool de conexiones a PostgreSQL mediante Prisma 7 (`@
 - `prisma/scripts/02_backfill_closed_period_snapshots.sql`: script SQL idempotente para poblar los snapshots de periodos `CLOSED` existentes desde `CashMovement` sin modificar ni borrar movimientos.
 - `prisma.config.ts`: configuración Prisma 7 que carga `DATABASE_URL` con `dotenv/config`.
 - `src/prisma/prisma.module.ts`: módulo `@Global()` que exporta `PrismaService`.
-- `src/prisma/prisma.service.ts`: extiende `PrismaClient`, crea `pg.Pool` + `PrismaPg`, implementa `OnModuleInit` (`$connect`) y `OnModuleDestroy` (`$disconnect`).
+- `src/prisma/prisma.service.ts`: extiende `PrismaClient`, crea `pg.Pool` + `PrismaPg`, implementa `OnModuleInit` (`$connect`) y `OnModuleDestroy` (`$disconnect` + `pool.end()` para cierre limpio sin *open handles*).
 
 ## 3. Reglas de Evolución de Base de Datos (Producción Activa)
 La base de datos contiene datos históricos reales de clientes utilizados para consulta y análisis estadístico. Por lo tanto:
